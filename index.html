@@ -1,0 +1,1972 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>APEX-V1 — The Drone That Understands You</title>
+  <link rel="preconnect" href="https://fonts.loli.net" />
+  <link href="https://fonts.loli.net/css2?family=Inter:wght@100;300;400;500;700;900&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    /* ── Design Tokens ──────────────────────────────────────────────── */
+    :root {
+      --bg:       #050c14;   /* deep space blue — not flat black */
+      --bg-warm:  #07060f;   /* purple-dark for intelligence sections */
+      --bg-teal:  #040e11;   /* teal-dark for architecture */
+      --white:    #f0f4f8;   /* slightly warm white — not clinical */
+      --gray-hi:  #c8d4e0;
+      --gray-mid: #7a8fa6;
+      --gray-lo:  #2e3f52;
+      --blue:     #38b6ff;   /* less neon, more trustworthy */
+      --blue-hi:  #80d4ff;   /* lighter highlight variant */
+      --amber:    #ff9f45;
+      --green:    #2dce89;
+      --red:      #ff5252;
+      --purple:   #8b5cf6;   /* AI/intelligence accent */
+      --font:     'Inter', -apple-system, sans-serif;
+      --mono:     'JetBrains Mono', 'Courier New', monospace;
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+      --ease-io:  cubic-bezier(0.87, 0, 0.13, 1);
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { font-size: 16px; scroll-behavior: auto; }
+    body { background: var(--bg); color: var(--white); font-family: var(--font); overflow-x: hidden; cursor: none; }
+    a { color: inherit; text-decoration: none; }
+
+    /* ── Scene background: fixed radial gradient ────────────────────── */
+    #scene-bg {
+      position: fixed; inset: 0; z-index: -1;
+      background: radial-gradient(ellipse 120% 80% at 50% 40%, #0a1628 0%, #050c14 50%, #020810 100%);
+      transition: background 1.2s ease;
+    }
+
+    /* ── Noise Grain ────────────────────────────────────────────────── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0; z-index: 9999; pointer-events: none; opacity: 0.035;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+      background-size: 180px;
+    }
+
+    /* ── Cursor ─────────────────────────────────────────────────────── */
+    #cursor {
+      position: fixed; top: 0; left: 0; z-index: 10000; pointer-events: none;
+      width: 12px; height: 12px; border: 1.5px solid rgba(255,255,255,0.8);
+      border-radius: 50%; transform: translate(-50%,-50%);
+      transition: width .25s var(--ease-out), height .25s var(--ease-out), border-color .25s ease;
+      mix-blend-mode: difference;
+    }
+    #cursor.on { width: 38px; height: 38px; border-color: var(--blue); }
+    #cursor-dot {
+      position: fixed; top: 0; left: 0; z-index: 10001; pointer-events: none;
+      width: 4px; height: 4px; background: var(--white); border-radius: 50%;
+      transform: translate(-50%,-50%);
+    }
+
+    /* ── Loading ────────────────────────────────────────────────────── */
+    #loading {
+      position: fixed; inset: 0; z-index: 8000; background: var(--bg);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px;
+      transition: transform 1s var(--ease-io), opacity 1s ease;
+      will-change: transform, opacity;
+    }
+    #loading.out { transform: translateY(-100%); opacity: 0; pointer-events: none; }
+    #load-num {
+      font-size: clamp(72px, 14vw, 140px); font-weight: 100; letter-spacing: -0.05em;
+      font-variant-numeric: tabular-nums; line-height: 1; position: relative;
+    }
+
+    #load-tag { font-size: 11px; font-weight: 500; letter-spacing: .22em; text-transform: uppercase; color: var(--gray-mid); }
+    #load-bar { position: absolute; bottom: 0; left: 0; height: 1px; width: 0; background: var(--blue); transition: width .08s linear; }
+    #load-enter {
+      font-size: 11px; font-weight: 500; letter-spacing: .28em; text-transform: uppercase;
+      color: var(--gray-mid); opacity: 0; transition: opacity 1.2s ease;
+      margin-top: 4px; cursor: none;
+    }
+    #load-enter b { color: var(--white); }
+
+    /* ── Loading screen — drone wireframe bg ─────────────────────── */
+    #load-drone-bg {
+      position: absolute; top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      width: 83vh; height: auto;
+      opacity: .21; pointer-events: none;
+    }
+    @keyframes w-scan { 0%,100%{opacity:.12} 50%{opacity:.6} }
+    .w-scan { animation: w-scan 5s ease-in-out infinite; }
+
+    /* ── Canvas (always fixed background) ──────────────────────────── */
+    #canvas-wrap { position: fixed; inset: 0; z-index: 0; }
+    #drone-canvas { display: block; width: 100%; height: 100%; }
+    #canvas-veil {
+      position: fixed; inset: 0; z-index: 1; background: var(--bg);
+      opacity: 0; pointer-events: none; transition: none;
+    }
+
+    /* ── Top Nav ────────────────────────────────────────────────────── */
+    #topbar {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 500;
+      padding: 26px 52px; display: flex; justify-content: space-between; align-items: center;
+      opacity: 0; pointer-events: none; transition: opacity .5s ease;
+    }
+
+    .brand { font-size: 13px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; }
+    .brand b { color: var(--blue); }
+    .nav-hint { font-size: 11px; font-weight: 500; letter-spacing: .15em; text-transform: uppercase; color: var(--gray-mid); }
+
+    /* ── Scroll Progress ────────────────────────────────────────────── */
+    #prog-wrap {
+      position: fixed; right: 28px; top: 50%; transform: translateY(-50%);
+      z-index: 500; display: flex; flex-direction: column; align-items: center; gap: 8px;
+      opacity: 0; transition: opacity .5s ease;
+    }
+    #prog-wrap.show { opacity: 1; }
+    #prog-track { width: 1px; height: 72px; background: var(--gray-lo); position: relative; }
+    #prog-fill { position: absolute; top: 0; left: 0; width: 100%; height: 0; background: var(--blue); }
+    #prog-label { font-size: 9px; font-weight: 500; letter-spacing: .15em; color: var(--gray-mid); writing-mode: vertical-rl; text-transform: uppercase; }
+
+    /* ── Callout Labels ─────────────────────────────────────────────── */
+    #callout-layer { position: fixed; inset: 0; z-index: 200; pointer-events: none; }
+    .co {
+      position: absolute; display: flex; align-items: center; gap: 10px;
+      opacity: 0; transform: translateX(-10px);
+      transition: opacity .4s ease, transform .4s var(--ease-out);
+    }
+    .co.show { opacity: 1; transform: translateX(0); }
+    .co-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--blue); flex-shrink: 0; }
+    .co-line { width: 36px; height: 1px; background: var(--gray-lo); flex-shrink: 0; }
+    .co-body { display: flex; flex-direction: column; gap: 2px; }
+    .co-en { font-size: 11px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--white); }
+    .co-zh { font-size: 10px; font-weight: 300; letter-spacing: .04em; color: var(--gray-mid); }
+
+    /* ── Exploded-view overlays (fixed, controlled by GSAP) ─────────── */
+    #expl-overlay { position: fixed; inset: 0; z-index: 150; pointer-events: none; }
+    .deco-num {
+      position: absolute; top: 50%; right: 5vw; transform: translateY(-50%);
+      font-size: clamp(96px, 16vw, 180px); font-weight: 100; letter-spacing: -.06em;
+      opacity: 0; line-height: 1; user-select: none; color: var(--white);
+    }
+    .hl-block {
+      position: absolute; bottom: 52px; left: 52px; max-width: 580px; opacity: 0;
+    }
+    .hl-eye { font-size: 13px; font-weight: 500; letter-spacing: .2em; text-transform: uppercase; color: var(--blue); margin-bottom: 14px; display: block; overflow: hidden; }
+    .hl-eye span { display: block; }
+    .hl-title { font-size: clamp(44px, 5.8vw, 76px); font-weight: 700; letter-spacing: -.03em; line-height: 1.05; margin-bottom: 14px; overflow: hidden; padding-bottom: 0.15em; }
+    .hl-title span { display: block; }
+    .hl-sub { font-size: 17px; font-weight: 300; line-height: 1.65; color: var(--gray-mid); }
+
+    /* scroll hint */
+    #scroll-hint {
+      position: fixed; bottom: 48px; left: 50%; transform: translateX(-50%);
+      display: flex; flex-direction: column; align-items: center; gap: 8px;
+      z-index: 200; opacity: 0; pointer-events: none;
+    }
+    #scroll-hint span { font-size: 10px; font-weight: 500; letter-spacing: .2em; text-transform: uppercase; color: var(--gray-mid); }
+    .hint-line { width: 1px; height: 36px; background: linear-gradient(to bottom, var(--gray-mid), transparent); animation: pulse 2s ease-in-out infinite; }
+    @keyframes pulse { 0%,100%{opacity:.3} 50%{opacity:1} }
+
+    /* ══════════════════════════════════════════════════════════════════
+       SECTION STYLES
+    ══════════════════════════════════════════════════════════════════ */
+
+    section { position: relative; z-index: 2; }
+
+    /* ── S1: HERO ───────────────────────────────────────────────────── */
+    #s-hero {
+      height: 100vh; display: flex; flex-direction: column;
+      justify-content: flex-end; padding: 0 52px 56px;
+      background: transparent;
+    }
+    #hero-eye { font-size: 11px; font-weight: 500; letter-spacing: .22em; text-transform: uppercase; color: var(--blue); margin-bottom: 14px; overflow: hidden; }
+    #hero-eye span { display: block; transform: translateY(100%); }
+    #hero-title { font-size: clamp(44px, 7.5vw, 96px); font-weight: 900; letter-spacing: -.05em; line-height: .92; margin-bottom: 24px; overflow: hidden; }
+    #hero-title span { display: block; transform: translateY(100%); }
+    #hero-sub { font-size: clamp(13px, 1.1vw, 15px); font-weight: 300; color: var(--gray-mid); max-width: 380px; line-height: 1.7; overflow: hidden; }
+    #hero-sub span { display: block; transform: translateY(100%); }
+
+    /* ── Background watermark text ──────────────────────────────────── */
+    .bg-mark {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+      font-size: clamp(80px, 22vw, 260px); font-weight: 900;
+      letter-spacing: -.06em; white-space: nowrap; pointer-events: none;
+      user-select: none; line-height: 1;
+      color: transparent;
+      -webkit-text-stroke: 1px rgba(255,255,255,0.032);
+      z-index: 0;
+    }
+
+    /* ── S2: LANGUAGE DEMO ──────────────────────────────────────────── */
+    #s-language {
+      min-height: 100vh; position: relative; overflow: hidden;
+      background: radial-gradient(ellipse 100% 80% at 30% 50%, #08071a 0%, var(--bg-warm) 60%, #050c14 100%);
+      padding: 120px 52px 100px; display: flex; flex-direction: column; gap: 56px;
+    }
+    .lang-header { max-width: 640px; }
+    .section-tag { font-size: 11px; font-weight: 500; letter-spacing: .22em; text-transform: uppercase; color: var(--blue); margin-bottom: 16px; display: block; }
+    .section-title { font-size: clamp(38px, 5.5vw, 72px); font-weight: 700; letter-spacing: -.04em; line-height: 1.06; margin-bottom: 16px; }
+    .section-sub { font-size: 15px; font-weight: 300; color: var(--gray-mid); line-height: 1.7; }
+
+    .lang-body { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+    @media(max-width:860px){ .lang-body { grid-template-columns: 1fr; } }
+
+    /* Terminal */
+    .terminal {
+      background: rgba(4,8,18,0.85); border: 1px solid rgba(56,182,255,0.12);
+      border-radius: 12px; overflow: hidden; font-family: var(--mono);
+      backdrop-filter: blur(12px);
+      box-shadow: 0 0 0 1px rgba(56,182,255,0.06), 0 24px 60px rgba(0,0,0,0.5);
+    }
+    .term-bar {
+      background: rgba(8,14,28,0.9); padding: 12px 16px;
+      display: flex; align-items: center; gap: 8px; border-bottom: 1px solid rgba(56,182,255,0.08);
+    }
+    .tdot { width: 11px; height: 11px; border-radius: 50%; }
+    .tdot.r{background:#ff5f57;} .tdot.y{background:#febc2e;} .tdot.g{background:#28c840;}
+    .term-title { font-size: 11px; font-weight: 500; letter-spacing: .1em; color: var(--gray-mid); margin-left: 6px; }
+    .term-body { padding: 28px 24px; display: flex; flex-direction: column; gap: 18px; min-height: 400px; }
+
+    .term-prompt-line { display: flex; gap: 10px; align-items: flex-start; }
+    .term-prompt { color: var(--blue); font-size: 15px; font-weight: 500; line-height: 1.6; flex-shrink: 0; }
+    #user-cmd-text { font-size: 15px; line-height: 1.6; color: var(--white); }
+    #cmd-cursor { display: inline-block; width: 2px; height: 16px; background: var(--blue); vertical-align: middle; margin-left: 2px; animation: blink 1s step-end infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+    #term-processing { font-size: 12px; color: var(--gray-mid); opacity: 0; display: flex; align-items: center; gap: 8px; }
+    .dot-loader::after { content: '···'; animation: dots 1.2s steps(4) infinite; }
+    @keyframes dots { 0%{content:'·'} 33%{content:'··'} 66%{content:'···'} }
+
+    .term-section { opacity: 0; display: flex; flex-direction: column; gap: 6px; }
+    .tsec-label { font-size: 12px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--green); margin-bottom: 4px; }
+    .titem { font-size: 13.5px; color: var(--gray-hi); padding-left: 16px; position: relative; opacity: 0; transform: translateX(-6px); line-height: 1.7; }
+    .titem::before { content: '·'; position: absolute; left: 0; color: var(--gray-mid); }
+    .titem .conf { color: var(--blue); }
+    .titem .loc { color: var(--amber); }
+
+    .term-exec { opacity: 0; display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+    .exec-label { font-size: 11px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--gray-mid); white-space: nowrap; }
+    .exec-track { flex: 1; height: 1px; background: #222; position: relative; overflow: visible; }
+    .exec-fill { position: absolute; top: 0; left: 0; height: 100%; width: 0; background: var(--blue); box-shadow: 0 0 6px var(--blue); }
+    .exec-check { font-size: 14px; color: var(--green); opacity: 0; flex-shrink: 0; }
+
+    /* Map */
+    .drone-map-wrap { display: flex; flex-direction: column; gap: 14px; }
+    .map-label { font-size: 11px; font-weight: 500; letter-spacing: .18em; text-transform: uppercase; color: var(--gray-mid); }
+    .drone-map {
+      position: relative; background: #05080d; border: 1px solid #141b24;
+      border-radius: 8px; height: 360px; overflow: hidden;
+    }
+    /* grid lines */
+    .drone-map::before {
+      content: ''; position: absolute; inset: 0;
+      background-image:
+        linear-gradient(to right, #0d1520 1px, transparent 1px),
+        linear-gradient(to bottom, #0d1520 1px, transparent 1px);
+      background-size: 36px 36px;
+    }
+    .map-scale {
+      position: absolute; bottom: 14px; left: 14px;
+      font-size: 10px; font-weight: 500; letter-spacing: .12em;
+      color: #334; font-family: var(--mono);
+    }
+    .map-compass {
+      position: absolute; top: 14px; right: 16px;
+      font-size: 11px; font-weight: 700; color: #334; font-family: var(--mono);
+    }
+
+    /* drone icon */
+    #map-drone {
+      position: absolute; bottom: 40px; left: 50%; transform: translateX(-50%);
+      width: 18px; height: 18px;
+    }
+    #map-drone::before {
+      content: '';
+      position: absolute; inset: 0;
+      border-left: 9px solid transparent; border-right: 9px solid transparent;
+      border-bottom: 18px solid var(--blue); filter: drop-shadow(0 0 4px var(--blue));
+    }
+    #map-drone::after {
+      content: ''; position: absolute; bottom: -6px; left: 50%;
+      transform: translateX(-50%);
+      width: 26px; height: 26px; border: 1px solid rgba(0,200,255,.2);
+      border-radius: 50%;
+    }
+
+    /* target */
+    #map-table {
+      position: absolute; top: 110px; left: 52%;
+      width: 80px; height: 50px;
+      border: 1px solid rgba(255,140,0,.35); border-radius: 4px;
+      background: rgba(255,140,0,.06);
+    }
+    .map-tl { font-size: 9px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; color: var(--amber); padding: 3px 6px; }
+    #map-apple {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+      width: 14px; height: 14px; background: var(--amber);
+      border-radius: 50%; box-shadow: 0 0 10px var(--amber);
+    }
+
+    /* path SVG */
+    #path-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+    #path-line {
+      fill: none; stroke: var(--blue); stroke-width: 1.5;
+      stroke-dasharray: 4 6; opacity: .6;
+    }
+
+    /* ── S3: EXPLODE SPACER ─────────────────────────────────────────── */
+    #s-explode { height: 700vh; background: transparent; }
+
+    /* ── S4: ARCHITECTURE ───────────────────────────────────────────── */
+    #s-arch {
+      min-height: 100vh; position: relative; overflow: hidden;
+      background: radial-gradient(ellipse 90% 70% at 70% 40%, #041018 0%, var(--bg-teal) 60%, #050c14 100%);
+      padding: 120px 52px 100px; display: flex; flex-direction: column; gap: 72px;
+    }
+    .arch-layers { display: flex; flex-direction: column; align-items: center; gap: 0; width: 100%; max-width: 820px; margin: 0 auto; }
+
+    .arch-layer {
+      width: 100%; border: 1px solid #1c1c1c; border-radius: 10px; padding: 28px 32px;
+      opacity: 0; transform: translateY(20px);
+      background: #040404; position: relative;
+    }
+    .arch-layer.center { background: #060d0f; border-color: rgba(0,200,255,.2); }
+    .arch-layer-tag { font-size: 10px; font-weight: 500; letter-spacing: .2em; text-transform: uppercase; color: var(--gray-lo); margin-bottom: 8px; }
+    .arch-layer-title { font-size: 18px; font-weight: 700; letter-spacing: -.01em; margin-bottom: 16px; }
+    .arch-chips { display: flex; flex-wrap: wrap; gap: 10px; }
+    .arch-chip {
+      padding: 7px 14px; border-radius: 4px; font-size: 12px; font-weight: 500;
+      letter-spacing: .04em; border: 1px solid #222; color: var(--gray-hi);
+      background: #0a0a0a;
+    }
+    .arch-chip.hi { border-color: rgba(0,200,255,.3); color: var(--blue); background: rgba(0,200,255,.04); }
+    .arch-chip.am { border-color: rgba(255,140,0,.3); color: var(--amber); background: rgba(255,140,0,.04); }
+
+    .arch-arrow {
+      width: 1px; height: 44px; background: linear-gradient(to bottom, #1c1c1c, var(--blue));
+      margin: 0 auto; position: relative; opacity: 0;
+    }
+    .arch-arrow::after {
+      content: ''; position: absolute; bottom: -1px; left: 50%;
+      transform: translateX(-50%);
+      border-left: 5px solid transparent; border-right: 5px solid transparent;
+      border-top: 7px solid var(--blue);
+    }
+
+    .arch-note {
+      position: absolute; top: 16px; right: 24px;
+      font-size: 10px; font-weight: 500; letter-spacing: .12em;
+      text-transform: uppercase; color: var(--gray-lo); font-family: var(--mono);
+    }
+    .cloud-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border: 1px dashed #1c1c1c; border-radius: 20px;
+      font-size: 11px; color: var(--gray-lo); font-family: var(--mono); margin-top: 12px;
+    }
+
+    /* ── S5: PERFORMANCE ────────────────────────────────────────────── */
+    #s-perf {
+      min-height: 80vh; position: relative; overflow: hidden;
+      background: radial-gradient(ellipse 120% 60% at 50% 80%, #060e1e 0%, #050c14 100%);
+      padding: 100px 52px; display: flex; flex-direction: column; gap: 64px;
+      border-top: 1px solid rgba(56,182,255,0.08);
+    }
+    .perf-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
+    @media(max-width:700px){ .perf-grid { grid-template-columns: 1fr; } }
+    .perf-card {
+      padding: 52px 40px; border-right: 1px solid #111;
+      opacity: 0; transform: translateY(16px);
+    }
+    .perf-card:last-child { border-right: none; }
+    .perf-num {
+      font-size: clamp(60px, 8.5vw, 100px); font-weight: 100; letter-spacing: -.05em;
+      line-height: 1; color: var(--white); margin-bottom: 16px;
+    }
+    .perf-num b { font-weight: 100; color: var(--blue-hi); }
+    .perf-en { font-size: 12px; font-weight: 500; letter-spacing: .16em; text-transform: uppercase; color: var(--gray-mid); margin-bottom: 6px; }
+    .perf-zh { font-size: 14px; font-weight: 300; color: var(--gray-hi); margin-bottom: 4px; }
+    .perf-desc { font-size: 12px; font-weight: 300; color: var(--gray-lo); line-height: 1.6; margin-top: 10px; }
+
+    .perf-foot {
+      padding: 0 40px; border-top: 1px solid #111; padding-top: 40px;
+      font-size: 13px; font-weight: 300; color: var(--gray-mid); letter-spacing: .02em;
+      opacity: 0;
+    }
+    .perf-foot b { color: var(--white); font-weight: 500; }
+
+    /* ── S6: SPECS ──────────────────────────────────────────────────── */
+    #s-specs {
+      min-height: 80vh; background: #040b12;
+      padding: 100px 52px; display: flex; flex-direction: column; gap: 64px;
+      border-top: 1px solid rgba(255,255,255,0.06);
+    }
+    .specs-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 60px 80px; }
+    @media(max-width:760px){ .specs-grid { grid-template-columns: 1fr; } }
+    .spec-group { display: flex; flex-direction: column; gap: 0; }
+    .spec-group-title {
+      font-size: 11px; font-weight: 500; letter-spacing: .2em; text-transform: uppercase;
+      color: var(--blue); padding-bottom: 14px; border-bottom: 1px solid #1a1a1a; margin-bottom: 0;
+    }
+    .spec-row {
+      display: flex; justify-content: space-between; align-items: baseline;
+      padding: 17px 0; border-bottom: 1px solid rgba(255,255,255,0.05);
+      opacity: 0; transform: translateX(-12px);
+    }
+    .spec-key { font-size: 14px; font-weight: 300; color: var(--gray-mid); }
+    .spec-val { font-size: 14px; font-weight: 500; color: var(--white); text-align: right; }
+    .spec-val.blue { color: var(--blue-hi); }
+    .spec-val.amber { color: var(--amber); }
+
+    /* ── S7: CTA ────────────────────────────────────────────────────── */
+    #s-cta {
+      min-height: 100vh; position: relative; overflow: hidden;
+      background: radial-gradient(ellipse 80% 60% at 50% 50%, #081428 0%, #050c14 60%, #020810 100%);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 80px 24px; gap: 36px;
+      border-top: 1px solid rgba(56,182,255,0.08);
+    }
+    #s-cta::before {
+      content: ''; position: absolute; top: 0; left: 0; right: 0; height: 160px;
+      background: linear-gradient(to bottom, transparent, var(--bg)); pointer-events: none;
+    }
+    .cta-eyebrow { font-size: 11px; font-weight: 500; letter-spacing: .24em; text-transform: uppercase; color: var(--blue); opacity: 0; }
+    .cta-h { font-size: clamp(36px, 6vw, 72px); font-weight: 700; letter-spacing: -.03em; line-height: 1.05; opacity: 0; }
+    .cta-h em { font-style: normal; color: var(--gray-mid); }
+    .cta-btns { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; opacity: 0; }
+    .btn {
+      padding: 14px 32px; font-size: 12px; font-weight: 500; letter-spacing: .1em;
+      text-transform: uppercase; border: 1px solid var(--gray-lo); border-radius: 2px;
+      background: transparent; color: var(--white); cursor: none;
+      transition: border-color .2s, color .2s, background .2s;
+      pointer-events: all;
+    }
+    .btn:hover { border-color: var(--blue); color: var(--blue); }
+    .btn.pri { background: var(--white); color: var(--bg); border-color: var(--white); }
+    .btn.pri:hover { background: var(--blue); border-color: var(--blue); color: var(--bg); }
+    .cta-foot { font-size: 11px; font-weight: 300; letter-spacing: .1em; color: var(--gray-lo); opacity: 0; }
+  </style>
+</head>
+<body>
+
+  <div id="scene-bg"></div>
+  <div id="cursor"></div>
+  <div id="cursor-dot"></div>
+
+  <!-- Loading -->
+  <div id="loading">
+
+    <!-- Drone wireframe — 45° oblique perspective, technical line-art -->
+    <svg id="load-drone-bg" viewBox="0 0 560 460" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <!-- Glow filter: 3-pass blur for bright hotspots -->
+        <filter id="gw" x="-80%" y="-80%" width="260%" height="260%">
+          <feGaussianBlur stdDeviation="6" result="b"/>
+          <feMerge>
+            <feMergeNode in="b"/>
+            <feMergeNode in="b"/>
+            <feMergeNode in="b"/>
+            <feMergeNode in="SourceGraphic"/>
+          </feMerge>
+        </filter>
+      </defs>
+      <g stroke="#38b6ff" fill="none">
+
+        <!-- ── SCAN RINGS ── -->
+        <circle class="w-scan" cx="290" cy="228" r="195" stroke-width=".9" opacity=".2" filter="url(#gw)"/>
+        <circle cx="290" cy="228" r="228" stroke-width=".28" stroke-dasharray="1,9" opacity=".14"/>
+        <circle cx="290" cy="228" r="142" stroke-width=".28" stroke-dasharray="4,10" opacity=".18"/>
+
+        <!-- ── AXIS LINES ── -->
+        <line x1="55" y1="228" x2="525" y2="228" stroke-width=".28" opacity=".2"/>
+        <line x1="290" y1="22"  x2="290" y2="438" stroke-width=".28" opacity=".2"/>
+
+        <!-- ── CORNER MARKS ── -->
+        <path d="M55,75  L55,50  L80,50"    stroke-width=".8" opacity=".46"/>
+        <path d="M505,75 L505,50 L480,50"   stroke-width=".8" opacity=".46"/>
+        <path d="M55,385 L55,410 L80,410"   stroke-width=".8" opacity=".46"/>
+        <path d="M505,385 L505,410 L480,410" stroke-width=".8" opacity=".46"/>
+
+        <!-- ── REAR ARMS (behind body) ── -->
+        <!-- RR (393,218)→(448,150): ribs at 1/4(407,201) 3/4(434,167) -->
+        <line x1="393" y1="218" x2="448" y2="150" stroke-width="1.3" opacity=".5"/>
+        <line x1="396" y1="220" x2="451" y2="152" stroke-width=".3" opacity=".2"/>
+        <line x1="390" y1="216" x2="445" y2="148" stroke-width=".3" opacity=".2"/>
+        <circle cx="420" cy="184" r="2.2" stroke-width=".55" opacity=".4"/>
+        <line x1="404" y1="199" x2="410" y2="204" stroke-width=".62" opacity=".38"/>
+        <line x1="431" y1="165" x2="437" y2="170" stroke-width=".62" opacity=".38"/>
+        <!-- RL (271,200)→(145,150): ribs at 1/4(240,188) 3/4(177,163) -->
+        <line x1="271" y1="200" x2="145" y2="150" stroke-width="1.3" opacity=".5"/>
+        <line x1="272" y1="203" x2="146" y2="153" stroke-width=".3" opacity=".2"/>
+        <line x1="270" y1="197" x2="144" y2="147" stroke-width=".3" opacity=".2"/>
+        <circle cx="208" cy="175" r="2.2" stroke-width=".55" opacity=".4"/>
+        <line x1="239" y1="192" x2="242" y2="184" stroke-width=".62" opacity=".38"/>
+        <line x1="176" y1="167" x2="179" y2="159" stroke-width=".62" opacity=".38"/>
+
+        <!-- ── BODY: TOP FACE ── -->
+        <polygon points="228,216 350,216 393,200 271,200" stroke-width=".85" opacity=".6"/>
+        <line x1="228" y1="216" x2="393" y2="200" stroke-width=".3" opacity=".2"/>
+        <line x1="350" y1="216" x2="271" y2="200" stroke-width=".3" opacity=".2"/>
+        <line x1="289" y1="216" x2="332" y2="200" stroke-width=".38" opacity=".26"/>
+        <!-- antenna -->
+        <line x1="390" y1="200" x2="390" y2="172" stroke-width=".45" opacity=".42"/>
+        <line x1="386" y1="172" x2="394" y2="172" stroke-width=".65" opacity=".5"/>
+        <line x1="390" y1="172" x2="390" y2="166" stroke-width=".4"  opacity=".3"/>
+
+        <!-- ── BODY: RIGHT FACE ── -->
+        <polygon points="350,216 393,200 393,237 350,253" stroke-width=".85" opacity=".6"/>
+        <line x1="350" y1="216" x2="393" y2="237" stroke-width=".3" opacity=".22"/>
+        <!-- access panel + rivet -->
+        <path d="M360,220 L383,212 L383,228 L360,236 Z" stroke-width=".42" opacity=".32"/>
+        <circle cx="371" cy="224" r="1.8" stroke-width=".5" opacity=".38"/>
+
+        <!-- ── BODY: FRONT FACE ── -->
+        <polygon points="228,216 350,216 350,253 228,253" stroke-width="1" opacity=".7"/>
+        <line x1="289" y1="216" x2="289" y2="253" stroke-width=".38" opacity=".28"/>
+        <line x1="228" y1="234" x2="350" y2="234" stroke-width=".38" opacity=".28"/>
+        <!-- inner structural panel -->
+        <rect x="236" y="224" width="106" height="21" stroke-width=".38" opacity=".28"/>
+        <!-- vent slots lower-right -->
+        <line x1="302" y1="239" x2="322" y2="239" stroke-width=".52" opacity=".32"/>
+        <line x1="302" y1="242" x2="322" y2="242" stroke-width=".52" opacity=".32"/>
+        <line x1="302" y1="245" x2="322" y2="245" stroke-width=".52" opacity=".32"/>
+        <!-- chamfer accents -->
+        <line x1="228" y1="216" x2="240" y2="216" stroke-width="1.6" opacity=".52"/>
+        <line x1="228" y1="216" x2="228" y2="228" stroke-width="1.6" opacity=".52"/>
+        <line x1="338" y1="216" x2="350" y2="216" stroke-width="1.6" opacity=".52"/>
+        <line x1="350" y1="216" x2="350" y2="228" stroke-width="1.6" opacity=".52"/>
+        <line x1="228" y1="241" x2="228" y2="253" stroke-width="1.6" opacity=".52"/>
+        <line x1="228" y1="253" x2="240" y2="253" stroke-width="1.6" opacity=".52"/>
+        <line x1="338" y1="253" x2="350" y2="253" stroke-width="1.6" opacity=".52"/>
+        <line x1="350" y1="241" x2="350" y2="253" stroke-width="1.6" opacity=".52"/>
+        <!-- corner rivets -->
+        <circle cx="233" cy="221" r="2.2" stroke-width=".6" opacity=".5"/>
+        <circle cx="345" cy="221" r="2.2" stroke-width=".6" opacity=".5"/>
+        <circle cx="345" cy="248" r="2.2" stroke-width=".6" opacity=".5"/>
+        <circle cx="233" cy="248" r="2.2" stroke-width=".6" opacity=".5"/>
+        <!-- centre hub — 3 rings + glow core -->
+        <circle cx="289" cy="234" r="15" stroke-width=".42" opacity=".28"/>
+        <circle cx="289" cy="234" r="11" stroke-width=".88" opacity=".65"/>
+        <circle cx="289" cy="234" r="6"  stroke-width=".55" opacity=".44"/>
+        <circle cx="289" cy="234" r="2"  fill="#38b6ff" stroke="none" opacity=".95" filter="url(#gw)"/>
+
+        <!-- ── BODY-ARM JOINT RINGS (triple) ── -->
+        <circle cx="350" cy="234" r="8.5" stroke-width=".42" opacity=".32"/>
+        <circle cx="350" cy="234" r="5.5" stroke-width=".72" opacity=".52"/>
+        <circle cx="350" cy="234" r="3"   stroke-width=".6"  opacity=".6"/>
+        <circle cx="228" cy="234" r="8.5" stroke-width=".42" opacity=".32"/>
+        <circle cx="228" cy="234" r="5.5" stroke-width=".72" opacity=".52"/>
+        <circle cx="228" cy="234" r="3"   stroke-width=".6"  opacity=".6"/>
+        <circle cx="393" cy="218" r="7"   stroke-width=".38" opacity=".3"/>
+        <circle cx="393" cy="218" r="4.5" stroke-width=".65" opacity=".46"/>
+        <circle cx="393" cy="218" r="2.5" stroke-width=".58" opacity=".54"/>
+        <circle cx="271" cy="200" r="7"   stroke-width=".38" opacity=".3"/>
+        <circle cx="271" cy="200" r="4.5" stroke-width=".65" opacity=".46"/>
+        <circle cx="271" cy="200" r="2.5" stroke-width=".58" opacity=".54"/>
+
+        <!-- ── FRONT ARMS (over body) ── -->
+        <!-- FR (350,234)→(455,318): ribs at 1/4(373,259)→(379,251) 3/4(426,301)→(432,293) -->
+        <line x1="350" y1="234" x2="455" y2="318" stroke-width="1.6" opacity=".62"/>
+        <line x1="347" y1="237" x2="452" y2="321" stroke-width=".35" opacity=".27"/>
+        <line x1="353" y1="231" x2="458" y2="315" stroke-width=".35" opacity=".27"/>
+        <circle cx="402" cy="276" r="2.5" stroke-width=".6" opacity=".46"/>
+        <line x1="373" y1="259" x2="379" y2="251" stroke-width=".65" opacity=".42"/>
+        <line x1="426" y1="301" x2="432" y2="293" stroke-width=".65" opacity=".42"/>
+        <!-- FL (228,234)→(92,318): ribs at 1/4(197,259)→(191,251) 3/4(129,301)→(123,293) -->
+        <line x1="228" y1="234" x2="92"  y2="318" stroke-width="1.6" opacity=".62"/>
+        <line x1="226" y1="237" x2="90"  y2="321" stroke-width=".35" opacity=".27"/>
+        <line x1="230" y1="231" x2="94"  y2="315" stroke-width=".35" opacity=".27"/>
+        <circle cx="160" cy="276" r="2.5" stroke-width=".6" opacity=".46"/>
+        <line x1="197" y1="259" x2="191" y2="251" stroke-width=".65" opacity=".42"/>
+        <line x1="129" y1="301" x2="123" y2="293" stroke-width=".65" opacity=".42"/>
+
+        <!-- ── LANDING SKIDS ── -->
+        <line x1="228" y1="253" x2="213" y2="266" stroke-width=".65" opacity=".44"/>
+        <line x1="209" y1="266" x2="221" y2="266" stroke-width=".72" opacity=".44"/>
+        <line x1="350" y1="253" x2="365" y2="266" stroke-width=".65" opacity=".44"/>
+        <line x1="361" y1="266" x2="373" y2="266" stroke-width=".72" opacity=".44"/>
+
+        <!-- ── GIMBAL (enhanced) ── -->
+        <line x1="270" y1="253" x2="264" y2="274" stroke-width=".72" opacity=".48"/>
+        <line x1="308" y1="253" x2="314" y2="274" stroke-width=".72" opacity=".48"/>
+        <line x1="264" y1="274" x2="314" y2="274" stroke-width=".72" opacity=".48"/>
+        <!-- hinge pivot rings -->
+        <circle cx="264" cy="274" r="3.5" stroke-width=".62" opacity=".5"/>
+        <circle cx="314" cy="274" r="3.5" stroke-width=".62" opacity=".5"/>
+        <!-- pitch arc (range-of-motion indicator) -->
+        <path d="M269,270 A21,16 0 0,0 309,270" stroke-width=".32" stroke-dasharray="2,3" opacity=".28"/>
+        <!-- camera housing -->
+        <rect x="274" y="274" width="30" height="20" rx="2" stroke-width=".78" opacity=".54"/>
+        <line x1="274" y1="284" x2="304" y2="284" stroke-width=".35" opacity=".28"/>
+        <!-- lens (double ring + crosshair) -->
+        <circle cx="289" cy="284" r="8"  stroke-width=".55" opacity=".4"/>
+        <circle cx="289" cy="284" r="5"  stroke-width=".65" opacity=".52"/>
+        <line x1="284" y1="284" x2="294" y2="284" stroke-width=".4" opacity=".36"/>
+        <line x1="289" y1="279" x2="289" y2="289" stroke-width=".4" opacity=".36"/>
+
+        <!-- ── PROP RR (448,150) spins CCW — rear ── -->
+        <ellipse cx="448" cy="150" rx="52" ry="15" transform="rotate(12 448 150)" stroke-width=".78" opacity=".52"/>
+        <ellipse cx="448" cy="150" rx="34" ry="10" transform="rotate(12 448 150)" stroke-width=".26" stroke-dasharray="3,5" opacity=".2"/>
+        <line x1="436" y1="152" x2="436" y2="163" stroke-width=".58" opacity=".5"/>
+        <line x1="460" y1="148" x2="460" y2="159" stroke-width=".58" opacity=".5"/>
+        <line x1="436" y1="163" x2="460" y2="159" stroke-width=".52" opacity=".42"/>
+        <!-- fins (static, in motor frame) -->
+        <g transform="rotate(12 448 150)">
+          <line x1="461" y1="150" x2="469" y2="150" stroke-width=".55" opacity=".44"/>
+          <line x1="435" y1="150" x2="427" y2="150" stroke-width=".55" opacity=".44"/>
+          <line x1="448" y1="137" x2="448" y2="129" stroke-width=".55" opacity=".44"/>
+          <line x1="448" y1="163" x2="448" y2="171" stroke-width=".55" opacity=".44"/>
+        </g>
+        <g><animateTransform attributeName="transform" type="rotate" from="0 448 150" to="-360 448 150" dur="2.4s" repeatCount="indefinite"/>
+          <ellipse cx="448" cy="150" rx="13" ry="4" stroke-width=".82" opacity=".7"/>
+          <circle cx="448" cy="150" r="2" fill="#38b6ff" stroke="none" opacity=".9" filter="url(#gw)"/>
+          <path d="M461,150 C479,144 498,145 500,151" stroke-width=".7" opacity=".5" fill="none"/>
+          <path d="M435,150 C417,156 398,155 396,149" stroke-width=".7" opacity=".5" fill="none"/>
+        </g>
+
+        <!-- ── PROP RL (145,150) spins CW — rear ── -->
+        <ellipse cx="145" cy="150" rx="52" ry="15" transform="rotate(-12 145 150)" stroke-width=".78" opacity=".52"/>
+        <ellipse cx="145" cy="150" rx="34" ry="10" transform="rotate(-12 145 150)" stroke-width=".26" stroke-dasharray="3,5" opacity=".2"/>
+        <line x1="133" y1="148" x2="133" y2="159" stroke-width=".58" opacity=".5"/>
+        <line x1="157" y1="152" x2="157" y2="163" stroke-width=".58" opacity=".5"/>
+        <line x1="133" y1="159" x2="157" y2="163" stroke-width=".52" opacity=".42"/>
+        <g transform="rotate(-12 145 150)">
+          <line x1="158" y1="150" x2="166" y2="150" stroke-width=".55" opacity=".44"/>
+          <line x1="132" y1="150" x2="124" y2="150" stroke-width=".55" opacity=".44"/>
+          <line x1="145" y1="137" x2="145" y2="129" stroke-width=".55" opacity=".44"/>
+          <line x1="145" y1="163" x2="145" y2="171" stroke-width=".55" opacity=".44"/>
+        </g>
+        <g><animateTransform attributeName="transform" type="rotate" from="0 145 150" to="360 145 150" dur="2.4s" repeatCount="indefinite"/>
+          <ellipse cx="145" cy="150" rx="13" ry="4" stroke-width=".82" opacity=".7"/>
+          <circle cx="145" cy="150" r="2" fill="#38b6ff" stroke="none" opacity=".9" filter="url(#gw)"/>
+          <path d="M158,150 C176,145 195,146 197,152" stroke-width=".7" opacity=".5" fill="none"/>
+          <path d="M132,150 C114,155 95,154 93,148"  stroke-width=".7" opacity=".5" fill="none"/>
+        </g>
+
+        <!-- ── PROP FR (455,318) spins CW — front ── -->
+        <ellipse cx="455" cy="318" rx="60" ry="18" transform="rotate(12 455 318)" stroke-width=".88" opacity=".6"/>
+        <ellipse cx="455" cy="318" rx="40" ry="12" transform="rotate(12 455 318)" stroke-width=".28" stroke-dasharray="3,6" opacity=".22"/>
+        <line x1="441" y1="321" x2="441" y2="335" stroke-width=".65" opacity=".54"/>
+        <line x1="469" y1="316" x2="469" y2="330" stroke-width=".65" opacity=".54"/>
+        <line x1="441" y1="335" x2="469" y2="330" stroke-width=".58" opacity=".46"/>
+        <g transform="rotate(12 455 318)">
+          <line x1="471" y1="318" x2="480" y2="318" stroke-width=".6" opacity=".46"/>
+          <line x1="439" y1="318" x2="430" y2="318" stroke-width=".6" opacity=".46"/>
+          <line x1="455" y1="302" x2="455" y2="293" stroke-width=".6" opacity=".46"/>
+          <line x1="455" y1="334" x2="455" y2="343" stroke-width=".6" opacity=".46"/>
+        </g>
+        <g><animateTransform attributeName="transform" type="rotate" from="0 455 318" to="360 455 318" dur="2.4s" repeatCount="indefinite"/>
+          <ellipse cx="455" cy="318" rx="15" ry="5" stroke-width=".92" opacity=".78"/>
+          <circle cx="455" cy="318" r="2.5" fill="#38b6ff" stroke="none" opacity=".95" filter="url(#gw)"/>
+          <path d="M470,318 C492,310 512,311 515,319" stroke-width=".78" opacity=".56" fill="none"/>
+          <path d="M440,318 C418,326 398,325 395,317" stroke-width=".78" opacity=".56" fill="none"/>
+        </g>
+
+        <!-- ── PROP FL (92,318) spins CCW — front ── -->
+        <ellipse cx="92" cy="318" rx="60" ry="18" transform="rotate(-12 92 318)" stroke-width=".88" opacity=".6"/>
+        <ellipse cx="92" cy="318" rx="40" ry="12" transform="rotate(-12 92 318)" stroke-width=".28" stroke-dasharray="3,6" opacity=".22"/>
+        <line x1="78"  y1="316" x2="78"  y2="330" stroke-width=".65" opacity=".54"/>
+        <line x1="106" y1="321" x2="106" y2="335" stroke-width=".65" opacity=".54"/>
+        <line x1="78"  y1="330" x2="106" y2="335" stroke-width=".58" opacity=".46"/>
+        <g transform="rotate(-12 92 318)">
+          <line x1="108" y1="318" x2="117" y2="318" stroke-width=".6" opacity=".46"/>
+          <line x1="76"  y1="318" x2="67"  y2="318" stroke-width=".6" opacity=".46"/>
+          <line x1="92"  y1="302" x2="92"  y2="293" stroke-width=".6" opacity=".46"/>
+          <line x1="92"  y1="334" x2="92"  y2="343" stroke-width=".6" opacity=".46"/>
+        </g>
+        <g><animateTransform attributeName="transform" type="rotate" from="0 92 318" to="-360 92 318" dur="2.4s" repeatCount="indefinite"/>
+          <ellipse cx="92" cy="318" rx="15" ry="5" stroke-width=".92" opacity=".78"/>
+          <circle cx="92" cy="318" r="2.5" fill="#38b6ff" stroke="none" opacity=".95" filter="url(#gw)"/>
+          <path d="M107,318 C129,310 149,311 152,319" stroke-width=".78" opacity=".56" fill="none"/>
+          <path d="M77,318  C55,326 35,325  32,317"  stroke-width=".78" opacity=".56" fill="none"/>
+        </g>
+
+        <!-- ── ARM TRACE LIGHTS: bright dot travels body→motor, staggered ── -->
+        <!-- dot travels while opacity=1, resets invisibly during dark phase   -->
+        <!-- 4 arms × 0.55s stagger = 2.2s cycle → perfect seamless loop      -->
+        <g stroke="#cff6ff" fill="none" filter="url(#gw)">
+          <!-- FR arm L≈134.5px, dot=28px -->
+          <line x1="350" y1="234" x2="455" y2="318" stroke-width="3.5" stroke-dasharray="28 107">
+            <animate attributeName="stroke-dashoffset" values="0;-107;-107" keyTimes="0;.44;1" dur="2.2s" repeatCount="indefinite" begin="0s"    calcMode="linear"/>
+            <animate attributeName="opacity" values="0;.95;.95;0;0" keyTimes="0;.05;.41;.46;1" dur="2.2s" repeatCount="indefinite" begin="0s"/>
+          </line>
+          <!-- FL arm L≈159.9px, dot=28px -->
+          <line x1="228" y1="234" x2="92"  y2="318" stroke-width="3.5" stroke-dasharray="28 132">
+            <animate attributeName="stroke-dashoffset" values="0;-132;-132" keyTimes="0;.44;1" dur="2.2s" repeatCount="indefinite" begin="0.55s"  calcMode="linear"/>
+            <animate attributeName="opacity" values="0;.95;.95;0;0" keyTimes="0;.05;.41;.46;1" dur="2.2s" repeatCount="indefinite" begin="0.55s"/>
+          </line>
+          <!-- RR arm L≈87.5px, dot=22px -->
+          <line x1="393" y1="218" x2="448" y2="150" stroke-width="2.8" stroke-dasharray="22 66">
+            <animate attributeName="stroke-dashoffset" values="0;-66;-66"   keyTimes="0;.44;1" dur="2.2s" repeatCount="indefinite" begin="1.1s"   calcMode="linear"/>
+            <animate attributeName="opacity" values="0;.95;.95;0;0" keyTimes="0;.05;.41;.46;1" dur="2.2s" repeatCount="indefinite" begin="1.1s"/>
+          </line>
+          <!-- RL arm L≈135.6px, dot=28px -->
+          <line x1="271" y1="200" x2="145" y2="150" stroke-width="2.8" stroke-dasharray="28 108">
+            <animate attributeName="stroke-dashoffset" values="0;-108;-108" keyTimes="0;.44;1" dur="2.2s" repeatCount="indefinite" begin="1.65s"  calcMode="linear"/>
+            <animate attributeName="opacity" values="0;.95;.95;0;0" keyTimes="0;.05;.41;.46;1" dur="2.2s" repeatCount="indefinite" begin="1.65s"/>
+          </line>
+        </g>
+
+      </g>
+    </svg>
+
+    <div id="load-num">00</div>
+    <div id="load-tag">Initializing Scene</div>
+    <div id="load-enter"><b>Click</b> anywhere to enter</div>
+    <div id="load-bar"></div>
+  </div>
+
+  <!-- Loading counter runs immediately in a plain script, independent of the ES module -->
+  <script>
+  // Fix scroll-restore: prevent browser from jumping to last scroll position on refresh
+  history.scrollRestoration = 'manual';
+  window.scrollTo(0, 0);
+
+  (function() {
+    var loadNum   = document.getElementById('load-num');
+    var loadBar   = document.getElementById('load-bar');
+    var loadEl    = document.getElementById('loading');
+    var enterEl   = document.getElementById('load-enter');
+    var cnt = 0;
+    window.__threeReady = false;
+    window.__heroEntrance = null;
+
+    var entered = false;
+    function doEnter() {
+      if (entered) return;
+      entered = true;
+      window.scrollTo(0, 0);
+      loadEl.classList.add('out');
+      setTimeout(function() {
+        if (window.__heroEntrance) window.__heroEntrance();
+      }, 400);
+    }
+
+    var iv = setInterval(function() {
+      // Pause near 92% until Three.js signals it's ready
+      if (cnt >= 92 && !window.__threeReady) return;
+      cnt += Math.floor(Math.random() * 9) + 3;
+      if (cnt >= 100) {
+        cnt = 100;
+        clearInterval(iv);
+        loadNum.textContent = '100';
+        loadBar.style.width = '100%';
+        // Show enter prompt, wait for user
+        setTimeout(function() {
+          enterEl.style.opacity = '1';
+          document.addEventListener('click',   doEnter, { once: true });
+          document.addEventListener('keydown', doEnter, { once: true });
+        }, 300);
+      } else {
+        loadNum.textContent = String(cnt).padStart(2, '0');
+        loadBar.style.width = cnt + '%';
+      }
+    }, 55);
+
+    // Fallback: if Three.js never signals ready within 8s, force complete
+    setTimeout(function() {
+      if (!window.__threeReady) window.__threeReady = true;
+    }, 8000);
+  })();
+  </script>
+
+  <!-- Nav -->
+  <div id="topbar">
+    <div class="brand">APEX<b>·</b>V1</div>
+    <div class="nav-hint">Scroll to Explore</div>
+  </div>
+
+  <!-- Canvas -->
+  <div id="canvas-wrap"><canvas id="drone-canvas"></canvas></div>
+  <div id="canvas-veil"></div>
+
+  <!-- Scroll progress -->
+  <div id="prog-wrap">
+    <div id="prog-track"><div id="prog-fill"></div></div>
+    <div id="prog-label">Scroll</div>
+  </div>
+
+  <!-- Callout labels -->
+  <div id="callout-layer">
+    <div class="co" id="co-stm32"><div class="co-dot"></div><div class="co-line"></div><div class="co-body"><span class="co-en">STM32H7 Flight Controller</span><span class="co-zh">实时飞控主板 · 480MHz</span></div></div>
+    <div class="co" id="co-esp32"><div class="co-dot"></div><div class="co-line"></div><div class="co-body"><span class="co-en">ESP32-S3 Communication</span><span class="co-zh">5GHz WiFi · BLE 5.0</span></div></div>
+    <div class="co" id="co-imu"><div class="co-dot"></div><div class="co-line"></div><div class="co-body"><span class="co-en">6-Axis IMU</span><span class="co-zh">惯性导航传感器</span></div></div>
+    <div class="co" id="co-sensor"><div class="co-dot"></div><div class="co-line"></div><div class="co-body"><span class="co-en">1/2″ CMOS Sensor</span><span class="co-zh">视觉传感器 · 4K@60fps</span></div></div>
+    <div class="co" id="co-gimbal"><div class="co-dot"></div><div class="co-line"></div><div class="co-body"><span class="co-en">3-Axis Gimbal</span><span class="co-zh">三轴增稳云台</span></div></div>
+  </div>
+
+  <!-- Exploded-view fixed overlays -->
+  <div id="expl-overlay">
+    <div class="deco-num" id="deco-01">01</div>
+    <div class="deco-num" id="deco-02">02</div>
+    <div class="deco-num" id="deco-03">03</div>
+
+    <div class="hl-block" id="hl-form">
+      <span class="hl-eye"><span>01 — Carbon Shell</span></span>
+      <div class="hl-title"><span>Precision<br/>Engineered.</span></div>
+      <p class="hl-sub">航空级碳纤维复合材料<br/>整体气动外形 · 最小风阻系数</p>
+    </div>
+    <div class="hl-block" id="hl-decon">
+      <span class="hl-eye"><span>02 — Intelligent Core</span></span>
+      <div class="hl-title"><span>Engineering<br/>Exposed.</span></div>
+      <p class="hl-sub">树莓派5 · STM32H7 · ESP32-S3<br/>三层协同，端侧 AI 实时推理</p>
+    </div>
+    <div class="hl-block" id="hl-eye">
+      <span class="hl-eye"><span>03 — The Eye</span></span>
+      <div class="hl-title"><span>It Sees<br/>Everything.</span></div>
+      <p class="hl-sub">1/2″ CMOS · 视觉大模型加速<br/>目标识别延迟 &lt; 8ms</p>
+    </div>
+
+    <div id="scroll-hint">
+      <span>Scroll</span>
+      <div class="hint-line"></div>
+    </div>
+  </div>
+
+  <!-- ══════════════ PAGE SECTIONS ══════════════ -->
+
+  <!-- S1: Hero -->
+  <section id="s-hero">
+    <div id="hero-eye"><span>Next-generation AI Drone</span></div>
+    <h1 id="hero-title"><span>It Hears You.<br/>It Sees.<br/>It Executes.</span></h1>
+    <p id="hero-sub"><span>搭载端侧视觉大模型的四旋翼无人机<br/>用自然语言下达指令，APEX-V1 自主完成任务</span></p>
+  </section>
+
+  <!-- S2: Language Demo -->
+  <section id="s-language">
+    <div class="bg-mark" aria-hidden="true">NLP</div>
+    <div class="lang-header">
+      <span class="section-tag">02 — Natural Language Interface</span>
+      <h2 class="section-title">用人话告诉它，<br/>它来完成。</h2>
+      <p class="section-sub">Say it naturally. APEX-V1 understands context,<br/>plans the task, and executes autonomously.</p>
+    </div>
+    <div class="lang-body">
+      <!-- Terminal -->
+      <div class="terminal">
+        <div class="term-bar">
+          <span class="tdot r"></span><span class="tdot y"></span><span class="tdot g"></span>
+          <span class="term-title">APEX-V1 · COMMAND INTERFACE v1.0</span>
+        </div>
+        <div class="term-body">
+          <div class="term-prompt-line">
+            <span class="term-prompt">&gt;</span>
+            <div>
+              <span id="user-cmd-text"></span><span id="cmd-cursor"></span>
+            </div>
+          </div>
+          <div id="term-processing">
+            <span class="dot-loader"></span>
+            <span style="font-size:12px;color:var(--gray-mid)">PROCESSING VLM INFERENCE</span>
+          </div>
+          <div class="term-section" id="term-scene">
+            <div class="tsec-label">✓ Scene Analysis</div>
+            <div class="titem" id="ti-s1">检测到目标: 餐桌 <span class="conf">[98.2%]</span></div>
+            <div class="titem" id="ti-s2">苹果位置: <span class="loc">右前方 3.2m · 高度 0.8m</span></div>
+            <div class="titem" id="ti-s3">光线条件: 良好 — 自然光漫射</div>
+          </div>
+          <div class="term-section" id="term-plan">
+            <div class="tsec-label">✓ Task Planning</div>
+            <div class="titem" id="ti-p1">生成航点序列: <span class="conf">4 waypoints</span></div>
+            <div class="titem" id="ti-p2">最优拍摄高度: <span class="loc">2.0m</span> · 正射影像 (90°)</div>
+            <div class="titem" id="ti-p3">预计飞行时间: 8.3s</div>
+          </div>
+          <div class="term-exec" id="term-exec">
+            <span class="exec-label">Executing</span>
+            <div class="exec-track"><div class="exec-fill" id="exec-fill"></div></div>
+            <span class="exec-check" id="exec-check">✓</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Map -->
+      <div class="drone-map-wrap">
+        <span class="map-label">Autonomous Navigation · Top View</span>
+        <div class="drone-map">
+          <div class="map-scale">0────10m</div>
+          <div class="map-compass">N↑</div>
+          <div id="map-table">
+            <div class="map-tl">餐桌</div>
+            <div id="map-apple"></div>
+          </div>
+          <div id="map-drone"></div>
+          <svg id="path-svg" style="position:absolute;inset:0;width:100%;height:100%;overflow:visible">
+            <path id="path-line" d="" stroke-dashoffset="500"
+              fill="none" stroke="#00c8ff" stroke-width="1.5" stroke-dasharray="500" opacity="0.55"/>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- S3: Explode (spacer — canvas is pinned via fixed positioning) -->
+  <div id="s-explode"></div>
+
+  <!-- S4: Architecture -->
+  <section id="s-arch">
+    <div class="bg-mark" aria-hidden="true">AI</div>
+    <div class="lang-header">
+      <span class="section-tag">04 — Intelligence Stack</span>
+      <h2 class="section-title">三层协同，<br/>端侧优先。</h2>
+      <p class="section-sub">Edge-first architecture. Most tasks run locally on-device.<br/>Cloud assistance available for complex reasoning — always optional.</p>
+    </div>
+    <div class="arch-layers">
+      <!-- Layer 1: Input -->
+      <div class="arch-layer" id="arch-input">
+        <div class="arch-layer-tag">Input Layer</div>
+        <div class="arch-layer-title">感知输入</div>
+        <div class="arch-chips">
+          <span class="arch-chip">🎤 语音 / 文字指令</span>
+          <span class="arch-chip">📷 1/2" CMOS 摄像头</span>
+          <span class="arch-chip">IMU · GPS · Barometer</span>
+        </div>
+      </div>
+      <div class="arch-arrow" id="arch-arr1"></div>
+
+      <!-- Layer 2: Intelligence -->
+      <div class="arch-layer center" id="arch-intel">
+        <div class="arch-layer-tag">Intelligence Layer</div>
+        <div class="arch-layer-title">端侧推理 <span style="color:var(--gray-mid);font-weight:300;font-size:14px">· Raspberry Pi 5 · 8GB</span></div>
+        <div class="arch-chips">
+          <span class="arch-chip hi">Phi-3.5-Vision (NLP + VLM)</span>
+          <span class="arch-chip hi">LLaVA-1.5 Q4 · Vision Reasoning</span>
+          <span class="arch-chip am">Task Planner</span>
+          <span class="arch-chip am">YOLO v10 · Object Detection</span>
+          <span class="arch-chip">Motion Command Generator</span>
+        </div>
+        <div class="cloud-badge">☁ Cloud Assist (optional) — 复杂场景增强推理</div>
+        <span class="arch-note">~8 TOPS · INT4 Quantized</span>
+      </div>
+      <div class="arch-arrow" id="arch-arr2"></div>
+
+      <!-- Layer 3: Execution -->
+      <div class="arch-layer" id="arch-exec">
+        <div class="arch-layer-tag">Execution Layer</div>
+        <div class="arch-layer-title">实时飞控 <span style="color:var(--gray-mid);font-weight:300;font-size:14px">· STM32H7 · 480MHz</span></div>
+        <div class="arch-chips">
+          <span class="arch-chip">PID Flight Control · 1ms RTT</span>
+          <span class="arch-chip">Sensor Fusion · EKF</span>
+          <span class="arch-chip">Motor PWM Control</span>
+          <span class="arch-chip">Vision-based Obstacle Avoidance</span>
+          <span class="arch-chip am">ESP32-S3 · 5GHz WiFi</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- S5: Performance -->
+  <section id="s-perf" style="position:relative;overflow:hidden">
+    <div class="bg-mark" aria-hidden="true" style="opacity:.6">ms</div>
+    <div class="lang-header">
+      <span class="section-tag">05 — Performance</span>
+      <h2 class="section-title">延迟低到<br/>感觉不像机器。</h2>
+    </div>
+    <div class="perf-grid">
+      <div class="perf-card" id="pc1">
+        <div class="perf-num"><b>&lt; 8</b>ms</div>
+        <div class="perf-en">Visual Inference Latency</div>
+        <div class="perf-zh">视觉推理延迟</div>
+        <div class="perf-desc">YOLO v10 实时目标识别<br/>运行于 Raspberry Pi 5 本地</div>
+      </div>
+      <div class="perf-card" id="pc2">
+        <div class="perf-num"><b>&lt; 200</b>ms</div>
+        <div class="perf-en">Language to Action</div>
+        <div class="perf-zh">语言指令响应</div>
+        <div class="perf-desc">从自然语言指令到<br/>飞行路径规划完成</div>
+      </div>
+      <div class="perf-card" id="pc3">
+        <div class="perf-num"><b>1</b>kHz</div>
+        <div class="perf-en">Flight Control Loop</div>
+        <div class="perf-zh">飞控控制频率</div>
+        <div class="perf-desc">STM32H7 实时 PID 控制<br/>1ms 控制回路周期</div>
+      </div>
+    </div>
+    <div class="perf-foot" id="perf-foot">
+      <b>100% 离线可用</b> — 所有核心推理在机载边缘节点完成，无需网络连接。<br/>
+      <span style="color:var(--gray-lo)">Cloud-assisted when available for enhanced scene understanding.</span>
+    </div>
+  </section>
+
+  <!-- S6: Specs -->
+  <section id="s-specs">
+    <div class="lang-header">
+      <span class="section-tag">06 — Technical Specifications</span>
+      <h2 class="section-title">完整技术参数</h2>
+    </div>
+    <div class="specs-grid">
+      <div class="spec-group">
+        <div class="spec-group-title">Core Hardware</div>
+        <div class="spec-row sr"><span class="spec-key">飞控主控</span><span class="spec-val">STM32H7 @ 480MHz</span></div>
+        <div class="spec-row sr"><span class="spec-key">AI 计算节点</span><span class="spec-val">Raspberry Pi 5 · 8GB</span></div>
+        <div class="spec-row sr"><span class="spec-key">通信模块</span><span class="spec-val">ESP32-S3 · 802.11ax</span></div>
+        <div class="spec-row sr"><span class="spec-key">存储</span><span class="spec-val">128GB NVMe SSD</span></div>
+        <div class="spec-row sr"><span class="spec-key">推进系统</span><span class="spec-val">四轴无刷电机 · ESC × 4</span></div>
+      </div>
+      <div class="spec-group">
+        <div class="spec-group-title">Vision System</div>
+        <div class="spec-row sr"><span class="spec-key">图像传感器</span><span class="spec-val blue">1/2″ CMOS</span></div>
+        <div class="spec-row sr"><span class="spec-key">分辨率</span><span class="spec-val">4K @ 60fps</span></div>
+        <div class="spec-row sr"><span class="spec-key">视角</span><span class="spec-val">120° 广角</span></div>
+        <div class="spec-row sr"><span class="spec-key">稳定系统</span><span class="spec-val">三轴机械云台</span></div>
+        <div class="spec-row sr"><span class="spec-key">夜视模式</span><span class="spec-val">支持 · f/1.8 大光圈</span></div>
+      </div>
+      <div class="spec-group">
+        <div class="spec-group-title">AI Capabilities</div>
+        <div class="spec-row sr"><span class="spec-key">语言模型</span><span class="spec-val blue">Phi-3.5-Vision (4B, INT4)</span></div>
+        <div class="spec-row sr"><span class="spec-key">视觉模型</span><span class="spec-val">LLaVA-1.5 Q4_K_M</span></div>
+        <div class="spec-row sr"><span class="spec-key">目标检测</span><span class="spec-val">YOLO v10 · 自定义微调</span></div>
+        <div class="spec-row sr"><span class="spec-key">离线推理</span><span class="spec-val blue">✓ 完全本地运行</span></div>
+        <div class="spec-row sr"><span class="spec-key">推理算力</span><span class="spec-val">~8 TOPS</span></div>
+      </div>
+      <div class="spec-group">
+        <div class="spec-group-title">Flight Performance</div>
+        <div class="spec-row sr"><span class="spec-key">飞行时间</span><span class="spec-val amber">~22 分钟</span></div>
+        <div class="spec-row sr"><span class="spec-key">最大速度</span><span class="spec-val">15 m/s</span></div>
+        <div class="spec-row sr"><span class="spec-key">定位方式</span><span class="spec-val">GPS + 视觉里程计</span></div>
+        <div class="spec-row sr"><span class="spec-key">避障</span><span class="spec-val">视觉 · 实时深度估计</span></div>
+        <div class="spec-row sr"><span class="spec-key">工作温度</span><span class="spec-val">-20°C ~ 45°C</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- S7: CTA -->
+  <section id="s-cta">
+    <div class="cta-eyebrow">APEX-V1 · Ready</div>
+    <h2 class="cta-h">准备好探索<br/><em>更深了吗？</em></h2>
+    <div class="cta-btns">
+      <button class="btn pri">查看完整文档 · View Docs</button>
+      <button class="btn">联系我们 · Contact</button>
+    </div>
+    <div class="cta-foot">© 2026 APEX-V1 Project · All rights reserved</div>
+  </section>
+
+  <!-- ══════════════ SCRIPTS ══════════════ -->
+  <script type="importmap">
+  {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.4/dist/gsap.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.4/dist/ScrollTrigger.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@studio-freight/lenis@1.0.42/dist/lenis.min.js"></script>
+
+  <script type="module">
+  import * as THREE from 'three';
+  import { EffectComposer }  from 'three/addons/postprocessing/EffectComposer.js';
+  import { RenderPass }      from 'three/addons/postprocessing/RenderPass.js';
+  import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+  import { OutputPass }      from 'three/addons/postprocessing/OutputPass.js';
+  import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+  import { GLTFLoader }     from 'three/addons/loaders/GLTFLoader.js';
+  import { DRACOLoader }    from 'three/addons/loaders/DRACOLoader.js';
+
+  gsap.registerPlugin(ScrollTrigger);
+
+  const E_OUT = 'power3.out';
+  const E_IO  = 'power2.inOut';
+
+  /* ══ CURSOR ══════════════════════════════════════════════════════ */
+  const cur = document.getElementById('cursor');
+  const dot = document.getElementById('cursor-dot');
+  window.addEventListener('mousemove', e => {
+    gsap.to(cur, { x: e.clientX, y: e.clientY, duration: .32, ease: 'power2.out' });
+    gsap.to(dot, { x: e.clientX, y: e.clientY, duration: .07, ease: 'none' });
+  }, { passive: true });
+  document.querySelectorAll('button,a,[data-hover]').forEach(el => {
+    el.addEventListener('mouseenter', () => cur.classList.add('on'));
+    el.addEventListener('mouseleave', () => cur.classList.remove('on'));
+  });
+
+  /* ══ THREE.JS ════════════════════════════════════════════════════ */
+  const canvas   = document.getElementById('drone-canvas');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.8;
+
+  const scene = new THREE.Scene();
+  // Gradient background texture — deep space center, darker edges
+  (function() {
+    const sz = 512, cv = document.createElement('canvas');
+    cv.width = cv.height = sz;
+    const c = cv.getContext('2d');
+    const g = c.createRadialGradient(sz*.5,sz*.4,0, sz*.5,sz*.4,sz*.75);
+    g.addColorStop(0,   '#0c1c2e');
+    g.addColorStop(0.45,'#071018');
+    g.addColorStop(1,   '#020810');
+    c.fillStyle = g; c.fillRect(0,0,sz,sz);
+    scene.background = new THREE.CanvasTexture(cv);
+  })();
+  scene.fog = new THREE.FogExp2(0x050c14, 0.022);
+
+  const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 200);
+  camera.position.set(-1.5, 4, 18);
+
+  /* ── Environment map (powers clearcoat reflections) ─────────── */
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.03).texture;
+  pmrem.dispose();
+
+  /* ── Carbon fiber canvas texture ────────────────────────────── */
+  function makeCarbonTex() {
+    const sz = 512, cell = 14;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = sz;
+    const c = cv.getContext('2d');
+    c.fillStyle = '#161616'; c.fillRect(0,0,sz,sz);
+    for (let y=0; y<sz; y+=cell*2) {
+      for (let x=0; x<sz; x+=cell*2) {
+        // 2×2 twill weave — bundle A
+        const g1 = c.createLinearGradient(x,y,x+cell,y+cell);
+        g1.addColorStop(0,'#1e1e1e'); g1.addColorStop(.45,'#424242');
+        g1.addColorStop(.55,'#383838'); g1.addColorStop(1,'#181818');
+        c.fillStyle=g1; c.fillRect(x,y,cell,cell);
+        // bundle B
+        const g2 = c.createLinearGradient(x+cell,y+cell,x+cell*2,y+cell*2);
+        g2.addColorStop(0,'#1e1e1e'); g2.addColorStop(.45,'#404040');
+        g2.addColorStop(.55,'#363636'); g2.addColorStop(1,'#181818');
+        c.fillStyle=g2; c.fillRect(x+cell,y+cell,cell,cell);
+        // cross bundles
+        c.fillStyle='#202020'; c.fillRect(x+cell,y,cell,cell);
+        c.fillStyle='#1e1e1e'; c.fillRect(x,y+cell,cell,cell);
+      }
+    }
+    // subtle grid lines
+    c.strokeStyle='rgba(255,255,255,0.04)'; c.lineWidth=.6;
+    for(let i=0;i<=sz;i+=cell){
+      c.beginPath();c.moveTo(i,0);c.lineTo(i,sz);c.stroke();
+      c.beginPath();c.moveTo(0,i);c.lineTo(sz,i);c.stroke();
+    }
+    const t = new THREE.CanvasTexture(cv);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(5,5);
+    return t;
+  }
+  const cfTex = makeCarbonTex();
+
+  /* ── Materials (MeshPhysicalMaterial for clearcoat) ─────────── */
+  const mCarbon = new THREE.MeshPhysicalMaterial({
+    color:0x1c1c1c, map:cfTex, metalness:.3, roughness:.4,
+    clearcoat:1.0, clearcoatRoughness:.12, reflectivity:.8,
+  });
+  const mCarbHi = new THREE.MeshPhysicalMaterial({
+    color:0x282828, map:cfTex, metalness:.28, roughness:.38,
+    clearcoat:.9, clearcoatRoughness:.15, reflectivity:.7,
+  });
+  const mMetal  = new THREE.MeshPhysicalMaterial({
+    color:0x8a8a8a, metalness:.96, roughness:.08,
+    clearcoat:.3, clearcoatRoughness:.05,
+  });
+  const mPCB    = new THREE.MeshStandardMaterial({ color:0x0f2a14, metalness:.15, roughness:.55, emissive:0x091a0c, emissiveIntensity:.9 });
+  const mTrace  = new THREE.MeshStandardMaterial({ color:0xff9a20, metalness:.5,  roughness:.25, emissive:0xff7000, emissiveIntensity:1.3 });
+  const mSensor = new THREE.MeshStandardMaterial({ color:0x004466, metalness:.4,  roughness:.2,  emissive:0x00c8ff, emissiveIntensity:1.0 });
+  const mBat    = new THREE.MeshPhysicalMaterial({ color:0x141414, metalness:.15, roughness:.80, clearcoat:.4, clearcoatRoughness:.3 });
+  const mProp   = new THREE.MeshPhysicalMaterial({ color:0x222222, metalness:.2,  roughness:.5,  transparent:true, opacity:.88, clearcoat:.6, clearcoatRoughness:.2 });
+
+  const drone = new THREE.Group();
+  scene.add(drone);
+  const progGroup = new THREE.Group();
+  progGroup.visible = false;
+  drone.add(progGroup);
+  const glbGroup = new THREE.Group();
+  glbGroup.visible = false;
+  drone.add(glbGroup);
+  let glbParts = null;
+
+  /* ── BODY — LatheGeometry domed shell ───────────────────────── */
+  const bodyGrp = new THREE.Group();
+  const bodyProfile = [
+    new THREE.Vector2(0,   2.15),
+    new THREE.Vector2(.55, 2.10),
+    new THREE.Vector2(1.30,1.85),
+    new THREE.Vector2(1.90,1.40),
+    new THREE.Vector2(2.05,0.85),
+    new THREE.Vector2(2.00,0.35),
+    new THREE.Vector2(1.80,0.10),
+    new THREE.Vector2(0,   0.10),
+  ];
+  const bodyMesh = new THREE.Mesh(new THREE.LatheGeometry(bodyProfile, 40), mCarbon);
+  bodyGrp.add(bodyMesh);
+  // subtle rim groove ring
+  const rimRing = new THREE.Mesh(new THREE.TorusGeometry(1.95,.04,6,40), mMetal);
+  rimRing.position.y = .85; rimRing.rotation.x = Math.PI/2;
+  bodyGrp.add(rimRing);
+  progGroup.add(bodyGrp);
+
+  /* ── TOP COVER — LatheGeometry dome ────────────────────────── */
+  const coverGrp = new THREE.Group();
+  const coverProfile = [
+    new THREE.Vector2(0,   .55),
+    new THREE.Vector2(.50, .50),
+    new THREE.Vector2(1.20,.30),
+    new THREE.Vector2(1.75,.08),
+    new THREE.Vector2(1.90,.00),
+    new THREE.Vector2(0,   .00),
+  ];
+  const coverMesh = new THREE.Mesh(new THREE.LatheGeometry(coverProfile, 40), mCarbHi);
+  coverMesh.position.y = 2.15;
+  coverGrp.add(coverMesh);
+  // top LED ring accent
+  const ledRing = new THREE.Mesh(new THREE.TorusGeometry(.55,.035,8,32), mMetal);
+  ledRing.position.y = 2.70; ledRing.rotation.x = Math.PI/2;
+  coverGrp.add(ledRing);
+  progGroup.add(coverGrp);
+
+  /* ── ARMS — tapered elliptical cylinder ─────────────────────── */
+  const armAngles = [Math.PI/4, -Math.PI/4, Math.PI*3/4, -Math.PI*3/4];
+  const armLen    = 5.4;
+  const armGrps   = [];
+  const propGrps  = [];
+  const ledLights = []; // arm tip LED point lights
+
+  armAngles.forEach((ang, i) => {
+    const ag = new THREE.Group();
+
+    // Tapered arm — CylinderGeometry scaled to ellipse
+    const armGeo = new THREE.CylinderGeometry(.21, .15, armLen, 10, 1);
+    armGeo.rotateZ(Math.PI/2);
+    armGeo.scale(1, .42, 1);
+    const armMesh2 = new THREE.Mesh(armGeo, mCarbon);
+    armMesh2.position.set(Math.cos(ang)*(armLen/2+1.6), .90, Math.sin(ang)*(armLen/2+1.6));
+    armMesh2.rotation.y = -ang;
+    ag.add(armMesh2);
+
+    // Motor bell — LatheGeometry
+    const mx = Math.cos(ang)*(armLen+1.8), mz = Math.sin(ang)*(armLen+1.8);
+    const bellProfile = [
+      new THREE.Vector2(0,   .55),
+      new THREE.Vector2(.22, .52),
+      new THREE.Vector2(.36, .30),
+      new THREE.Vector2(.34, .06),
+      new THREE.Vector2(.28, .00),
+    ];
+    const bell = new THREE.Mesh(new THREE.LatheGeometry(bellProfile, 20), mMetal);
+    bell.position.set(mx, .80, mz);
+    ag.add(bell);
+    // motor top disc
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(.10,.10,.06,16), mMetal);
+    disc.position.set(mx, 1.38, mz); ag.add(disc);
+
+    // Subtle status light — barely visible, no colored blobs
+    const ledLight = new THREE.PointLight(0xffffff, .18, 2.5);
+    ledLight.position.set(mx, 1.25, mz);
+    ag.add(ledLight); ledLights.push(ledLight);
+    const ledMesh = new THREE.Mesh(new THREE.CylinderGeometry(.04,.04,.03,8),
+      new THREE.MeshStandardMaterial({color:0xffffff, emissive:0xaaccff, emissiveIntensity:.8}));
+    ledMesh.position.set(mx, 1.44, mz); ag.add(ledMesh);
+
+    // Propeller group
+    const pg = new THREE.Group();
+    pg.position.set(mx, 1.52, mz);
+    for (let b = 0; b < 2; b++) {  // 2 blades — cleaner look
+      const ba = (b/2)*Math.PI*2;
+      // Teardrop blade shape
+      const sh = new THREE.Shape();
+      sh.moveTo(0,0);
+      sh.quadraticCurveTo(.2,.09,  .95,.07);
+      sh.quadraticCurveTo(1.35,.04, 1.6, 0);
+      sh.quadraticCurveTo(1.35,-.04,.95,-.07);
+      sh.quadraticCurveTo(.2,-.09,  0, 0);
+      const blGeo = new THREE.ShapeGeometry(sh, 6);
+      const bl = new THREE.Mesh(blGeo, mProp);
+      bl.rotation.x = -Math.PI/2;  // lay flat
+      bl.rotation.z = ba;
+      bl.position.y = .02;
+      pg.add(bl);
+    }
+    // prop hub
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(.09,.09,.08,12), mMetal);
+    pg.add(hub);
+    ag.add(pg); propGrps.push(pg);
+    armGrps.push(ag); progGroup.add(ag);
+  });
+
+  /* ── LANDING GEAR ───────────────────────────────────────────── */
+  [[-1.2,-1.0],[1.2,-1.0],[-1.2,.8],[1.2,.8]].forEach(([x,z]) => {
+    const lg = new THREE.Group();
+    // vertical strut
+    const strut = new THREE.Mesh(new THREE.CylinderGeometry(.04,.04,.9,6), mMetal);
+    strut.position.set(x, -.55, z); lg.add(strut);
+    // foot
+    const foot = new THREE.Mesh(new THREE.CylinderGeometry(.05,.05,.12,6), mCarbon);
+    foot.position.set(x,-1.05,z); lg.add(foot);
+    progGroup.add(lg);
+  });
+
+  /* ── PCB BOARDS ─────────────────────────────────────────────── */
+  const stm32Grp = new THREE.Group();
+  const stm32Board = new THREE.Mesh(new THREE.BoxGeometry(2.8,.08,2.2), mPCB);
+  stm32Board.position.set(0,.8,0); stm32Grp.add(stm32Board);
+  [[0,0],[.7,.5],[-.6,-.4],[.3,-.6]].forEach(([x,z]) => {
+    const c = new THREE.Mesh(new THREE.BoxGeometry(.35,.1,.35), mTrace);
+    c.position.set(x,.89,z); stm32Grp.add(c);
+  });
+  for (let t=0;t<6;t++){
+    const tr = new THREE.Mesh(new THREE.BoxGeometry(.04,.06,1.0+Math.random()*.8), mTrace);
+    tr.position.set(-1.1+t*.4,.85,0); stm32Grp.add(tr);
+  }
+  progGroup.add(stm32Grp);
+
+  const esp32Grp = new THREE.Group();
+  const esp32Board = new THREE.Mesh(new THREE.BoxGeometry(2.2,.07,1.6), mPCB);
+  esp32Board.position.set(0,.38,0); esp32Grp.add(esp32Board);
+  const ant = new THREE.Mesh(new THREE.BoxGeometry(.06,.6,.06), mMetal);
+  ant.position.set(1.0,.72,-.5); esp32Grp.add(ant);
+  const antT = new THREE.Mesh(new THREE.BoxGeometry(.3,.04,.06), mMetal);
+  antT.position.set(1.0,1.02,-.5); esp32Grp.add(antT);
+  [[0,0],[-.5,.4],[.4,-.4]].forEach(([x,z]) => {
+    const c2 = new THREE.Mesh(new THREE.BoxGeometry(.28,.09,.28), mTrace);
+    c2.position.set(x,.46,z); esp32Grp.add(c2);
+  });
+  progGroup.add(esp32Grp);
+
+  const pi5Grp = new THREE.Group();
+  const pi5Board = new THREE.Mesh(new THREE.BoxGeometry(2.4,.07,1.8), mPCB);
+  pi5Board.position.set(0,.2,0); pi5Grp.add(pi5Board);
+  [[0,0],[.6,-.4],[-.5,.5],[.4,.5],[-.4,-.4]].forEach(([x,z]) => {
+    const c3 = new THREE.Mesh(new THREE.BoxGeometry(.3,.12,.3), mTrace);
+    c3.position.set(x,.3,z); pi5Grp.add(c3);
+  });
+  progGroup.add(pi5Grp);
+
+  /* ── BATTERY ────────────────────────────────────────────────── */
+  const batGrp = new THREE.Group();
+  const batBody = new THREE.Mesh(new THREE.BoxGeometry(2.6,.55,1.4), mBat);
+  batBody.position.set(0,-.05,0); batGrp.add(batBody);
+  const batConn = new THREE.Mesh(new THREE.BoxGeometry(.4,.2,.3), mMetal);
+  batConn.position.set(-1.4,-.05,0); batGrp.add(batConn);
+  progGroup.add(batGrp);
+
+  /* ── GIMBAL + SENSOR (improved) ─────────────────────────────── */
+  const gimGrp = new THREE.Group();
+  // arm
+  const gArm = new THREE.Mesh(new THREE.CylinderGeometry(.06,.06,.75,10), mMetal);
+  gArm.position.set(0,-.9,0); gimGrp.add(gArm);
+  // 3-axis rings — thinner tubes
+  [.58,.44,.32].forEach((r,i) => {
+    const rng = new THREE.Mesh(new THREE.TorusGeometry(r,.03,8,28), mMetal);
+    rng.position.y = -1.25;
+    if (i===1) rng.rotation.x = Math.PI/2;
+    if (i===2) rng.rotation.z = Math.PI/2;
+    gimGrp.add(rng);
+  });
+  // camera body — lathe profile
+  const camProfile = [
+    new THREE.Vector2(0,.20),new THREE.Vector2(.19,.18),
+    new THREE.Vector2(.22,.10),new THREE.Vector2(.22,-.10),
+    new THREE.Vector2(.19,-.18),new THREE.Vector2(0,-.18),
+  ];
+  const camBody = new THREE.Mesh(new THREE.LatheGeometry(camProfile,20), mCarbon);
+  camBody.rotation.x = Math.PI/2; camBody.position.set(0,-1.55,0); gimGrp.add(camBody);
+  // lens elements — concentric cylinders
+  [.15,.11,.07].forEach((r,i) => {
+    const lns = new THREE.Mesh(new THREE.CylinderGeometry(r,r,.06+i*.01,16), i===0?mCarbon:mSensor);
+    lns.rotation.x = Math.PI/2; lns.position.set(0,-1.55,.2+i*.05); gimGrp.add(lns);
+  });
+  progGroup.add(gimGrp);
+
+  /* ── ATMOSPHERIC GLOW (drone aura) ──────────────────────────── */
+  function makeGlowSprite(color, opacity, scale) {
+    const sz = 256, cv = document.createElement('canvas');
+    cv.width = cv.height = sz;
+    const c = cv.getContext('2d');
+    const g = c.createRadialGradient(128,128,0,128,128,128);
+    g.addColorStop(0, `rgba(${color},${opacity})`);
+    g.addColorStop(.5,`rgba(${color},${opacity*.3})`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = g; c.fillRect(0,0,sz,sz);
+    const mat = new THREE.SpriteMaterial({
+      map: new THREE.CanvasTexture(cv),
+      transparent: true, depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const sp = new THREE.Sprite(mat);
+    sp.scale.set(scale, scale, 1);
+    return sp;
+  }
+  const droneAura = makeGlowSprite('56,140,220', 0.35, 14);
+  droneAura.position.set(0, 0, 0);
+  drone.add(droneAura);
+
+  /* ── GLB MODEL — load + auto-categorize for explode ─────────── */
+  {
+    const loader = new GLTFLoader();
+    const draco  = new DRACOLoader();
+    draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/');
+    loader.setDRACOLoader(draco);
+    loader.load('./drone.glb', gltf => {
+      const root = gltf.scene;
+
+      // Scale + center
+      const bbox = new THREE.Box3().setFromObject(root);
+      const size = bbox.getSize(new THREE.Vector3());
+      root.scale.setScalar(5 / Math.max(size.x, size.y, size.z));
+      bbox.setFromObject(root);
+      root.position.sub(bbox.getCenter(new THREE.Vector3()));
+      root.rotation.y = Math.PI;
+      glbGroup.add(root);
+      root.updateMatrixWorld(true);
+
+      // Collect all mesh world-space bbox centers
+      const meshList = [];
+      root.traverse(c => {
+        if (!c.isMesh) return;
+        const mb = new THREE.Box3().setFromObject(c);
+        meshList.push({ mesh: c, wc: mb.getCenter(new THREE.Vector3()) });
+      });
+
+      // Thresholds from model bounds
+      const mb    = new THREE.Box3().setFromObject(root);
+      const rangeY = mb.max.y - mb.min.y;
+      const rangeW = Math.max(mb.max.x - mb.min.x, mb.max.z - mb.min.z);
+      const topThr = mb.min.y + rangeY * 0.72; // top 28%  → cover
+      const botThr = mb.min.y + rangeY * 0.22; // bottom 22% → gimbal
+      const armR   = rangeW  * 0.38;           // XZ radius  → arms
+
+      // Sub-groups (all added to glbGroup; positions start at 0)
+      const cover  = new THREE.Group();
+      const arms   = [0,1,2,3].map(() => new THREE.Group());
+      const gimbal = new THREE.Group();
+      const body   = new THREE.Group();
+      [cover, ...arms, gimbal, body].forEach(g => glbGroup.add(g));
+
+      // Reparent each mesh into its category (attach preserves world transform)
+      meshList.forEach(({ mesh, wc }) => {
+        const r = Math.sqrt(wc.x * wc.x + wc.z * wc.z);
+        if (wc.y > topThr) {
+          cover.attach(mesh);
+        } else if (wc.y < botThr && r < armR) {
+          gimbal.attach(mesh);
+        } else if (r > armR) {
+          const qi = ((Math.floor((Math.atan2(wc.z, wc.x) + Math.PI) / (Math.PI / 2))) % 4 + 4) % 4;
+          arms[qi].attach(mesh);
+        } else {
+          body.attach(mesh);
+        }
+      });
+
+      // Arm spread directions — computed from each arm's natural visual center
+      const armDirs = arms.map(g => {
+        if (!g.children.length) return { x: 1, y: 0 };
+        const ac = new THREE.Box3().setFromObject(g).getCenter(new THREE.Vector3());
+        const len = Math.sqrt(ac.x * ac.x + ac.z * ac.z);
+        return len > 0.01 ? { x: ac.x / len, y: ac.z / len } : { x: 1, y: 0 };
+      });
+
+      glbParts = { cover, arms, armDirs, gimbal, body };
+      console.log('GLB parts →', {
+        cover: cover.children.length,
+        arms: arms.map(a => a.children.length),
+        gimbal: gimbal.children.length,
+        body: body.children.length,
+      });
+
+      glbGroup.visible = true;
+    }, undefined, err => {
+      console.warn('GLB load failed:', err);
+      progGroup.visible = true;
+    });
+  }
+
+  /* ── BACKGROUND GRID + PARTICLES ────────────────────────────── */
+  const grid = new THREE.GridHelper(80, 40, 0x0d1828, 0x080f1a);
+  grid.position.y = -4.5;
+  [grid.material].flat().forEach(m=>{m.opacity=.6;m.transparent=true;});
+  scene.add(grid);
+
+  // Floating dust particles
+  const PCOUNT = 280;
+  const pPositions = new Float32Array(PCOUNT*3);
+  const pVel = [];
+  for(let i=0;i<PCOUNT;i++){
+    pPositions[i*3]   = (Math.random()-.5)*50;
+    pPositions[i*3+1] = (Math.random()-.5)*22;
+    pPositions[i*3+2] = (Math.random()-.5)*22;
+    pVel.push({x:(Math.random()-.5)*.008, y:(Math.random()-.5)*.004, z:(Math.random()-.5)*.008});
+  }
+  const pGeo = new THREE.BufferGeometry();
+  pGeo.setAttribute('position', new THREE.BufferAttribute(pPositions,3));
+  const pMat = new THREE.PointsMaterial({color:0x1a3a5a, size:.08, transparent:true, opacity:.5, sizeAttenuation:true});
+  const particles = new THREE.Points(pGeo, pMat);
+  scene.add(particles);
+
+  /* ── AERODYNAMIC STREAMLINES (Act 1 wind-tunnel effect) ─────── */
+  // Dense uniform grid — 640 streamlines, tight coverage near body
+  const WGRID_W = 32, WGRID_H = 20;
+  const WCOUNT  = WGRID_W * WGRID_H;   // 640 streamlines
+  const wPtcls  = [];
+  for (let gy = 0; gy < WGRID_H; gy++) {
+    for (let gx = 0; gx < WGRID_W; gx++) {
+      const ix  = (gx / (WGRID_W - 1) - 0.5) * 7.0;
+      const iy  = (gy / (WGRID_H - 1) - 0.5) * 4.4;
+      const spd = 0.048 + (Math.random() - 0.5) * 0.01;
+      // Only block the solid core of the drone — arms and outer body get streamlines
+      const isBody = (ix * ix + iy * iy) < 0.49;       // r < 0.7
+      wPtcls.push({ curX: ix, curY: iy,
+                    z: (Math.random() - 0.5) * 9.0,
+                    spd, ix, iy, isBody });
+    }
+  }
+  const wPos = new Float32Array(WCOUNT * 2 * 3);
+  const wCol = new Float32Array(WCOUNT * 2 * 3);
+  const wGeo = new THREE.BufferGeometry();
+  wGeo.setAttribute('position', new THREE.BufferAttribute(wPos, 3));
+  wGeo.setAttribute('color',    new THREE.BufferAttribute(wCol, 3));
+  const wMat = new THREE.LineBasicMaterial({
+    vertexColors: true, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const windLines = new THREE.LineSegments(wGeo, wMat);
+  drone.add(windLines);
+
+  drone.position.y = -14;
+  drone.rotation.y = Math.PI/6;
+
+  /* ── LIGHTING ────────────────────────────────────────────────── */
+  const hemi  = new THREE.HemisphereLight(0x8ab4d4, 0x0a0818, .85); scene.add(hemi);
+  const key   = new THREE.DirectionalLight(0xfff5ea, 3.6); key.position.set(6,10,8); key.castShadow=true; scene.add(key);
+  const front = new THREE.DirectionalLight(0xd0e8ff, 1.0); front.position.set(0,2,14); scene.add(front);
+  const fill  = new THREE.DirectionalLight(0x6690cc,  .8); fill.position.set(-8,3,-2); scene.add(fill);
+  const rim   = new THREE.DirectionalLight(0xaad4ff, 1.6); rim.position.set(0,-4,-10); scene.add(rim);
+  const glow  = new THREE.PointLight(0x38b6ff, 0, 8); glow.position.set(0,-1.55,0.5); gimGrp.add(glow);
+
+  /* ── POST-PROCESSING ─────────────────────────────────────────── */
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .5, .32, .90);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+
+  /* ── MOUSE PARALLAX ──────────────────────────────────────────── */
+  const mouse  = { tx:0, ty:0, cx:0, cy:0 };
+  window.addEventListener('mousemove', e => {
+    mouse.tx = (e.clientX/innerWidth  - .5) * 2;
+    mouse.ty = (e.clientY/innerHeight - .5) * 2;
+  }, {passive:true});
+
+  /* ══ STATE ═══════════════════════════════════════════════════════ */
+  const S = {
+    droneY:-14, droneRotY:Math.PI/6,
+    camX:-1.5, camY:4, camZ:14, camLookY:0,
+    coverY:0, armSpread:0,
+    stm32Y:0, esp32Y:0, pi5Y:0, batY:0, gimY:0,
+    sensorGlow:0, bloomStr:.5,
+    fogR:5, fogG:12, fogB:20,   // animated fog color per act
+    auraOp:.0,                  // drone aura opacity
+    windOp:.0,                  // aerodynamic streamlines opacity
+  };
+
+  /* ══ LENIS ═══════════════════════════════════════════════════════ */
+  const lenis = new Lenis({ lerp:.08, smoothWheel:true });
+  lenis.on('scroll', ScrollTrigger.update);
+  gsap.ticker.add(t => lenis.raf(t*1000));
+  gsap.ticker.lagSmoothing(0);
+
+  /* ══ SCROLL TRIGGERS ════════════════════════════════════════════ */
+  const veil = document.getElementById('canvas-veil');
+
+  // Hero entrance (on first load, triggered by loading screen completion)
+  function heroEntrance() {
+    lenis.scrollTo(0, { immediate: true });
+    const tl = gsap.timeline({ delay:.1 });
+    tl.to('#hero-eye span',   { y:0, duration:1,   ease:E_OUT }, 0)
+      .to('#hero-title span', { y:0, duration:1.2, ease:E_OUT }, .12)
+      .to('#hero-sub span',   { y:0, duration:1,   ease:E_OUT }, .28)
+      .to('#scroll-hint',     { opacity:1, duration:.8 }, .8)
+      .to('#topbar',          { opacity:1, duration:.6, pointerEvents:'all' }, .4);
+    gsap.to(S, { droneY:0, droneRotY:.3, auraOp:.0, duration:2.2, ease:'power3.out', delay:.2 });
+  }
+
+  // ── Canvas veil control ──
+  // Fade OUT when s-language enters, fade IN when s-explode enters,
+  // fade OUT again when s-explode ends
+  ScrollTrigger.create({
+    trigger:'#s-language', start:'top 55%', end:'top 10%', scrub:true,
+    onUpdate:s => { veil.style.opacity = s.progress; }
+  });
+  ScrollTrigger.create({
+    trigger:'#s-explode', start:'top 80%', end:'top 10%', scrub:true,
+    onUpdate: s => { veil.style.opacity = 1 - s.progress; },
+  });
+  ScrollTrigger.create({
+    trigger:'#s-explode', start:'bottom 100%', end:'bottom 50%', scrub:true,
+    onUpdate: s => { veil.style.opacity = s.progress; },
+  });
+
+  // ── EXPLODED VIEW timeline ──
+  const exTL = gsap.timeline({
+    scrollTrigger:{
+      trigger:'#s-explode', start:'top top', end:'bottom bottom',
+      scrub:1.2,
+      onUpdate:s => { document.getElementById('prog-fill').style.height = (s.progress*100)+'%'; },
+      onEnter:     ()=>{ document.getElementById('prog-wrap').classList.add('show'); },
+      onLeaveBack: ()=>{ document.getElementById('prog-wrap').classList.remove('show'); },
+    }
+  });
+
+  // Act 1: Form (0-20%) — cinematic 3/4 orbit + aerodynamic wind
+  exTL
+    .to(S,{camX:5,camZ:14,camY:7,camLookY:.8,duration:.10,ease:'power1.inOut'},0)
+    .to(S,{windOp:1,duration:.05},0)
+    .to('#deco-01',{opacity:.06,duration:.05},0)
+    .to('#hl-form',{opacity:1,duration:.05},.02)
+    .to(S,{camX:-4,camZ:13,camY:4,camLookY:.2,duration:.12,ease:'power1.inOut'},.10)
+    .to('#hl-form',{opacity:0,duration:.04},.18)
+    .to(S,{windOp:0,duration:.05},.18)
+    .to('#deco-01',{opacity:0,duration:.04},.19)
+
+  // Act 2: Deconstruct (20-65%)
+    .to(S,{coverY:5,duration:.08},.22)
+    .to(S,{armSpread:1,duration:.1},.26)
+    .to(S,{stm32Y:2,duration:.08},.29)
+    .to(S,{pi5Y:1.0,duration:.08},.31)
+    .to(S,{esp32Y:-.5,duration:.08},.31)
+    .to(S,{batY:-2,duration:.08},.32)
+    .to(S,{gimY:-2.5,duration:.08},.33)
+    .to('#deco-02',{opacity:.07,duration:.05},.25)
+    .to('#hl-decon',{opacity:1,duration:.05},.28)
+    .to('#co-stm32',{opacity:1,x:0,duration:.05},.38)
+    .to('#co-esp32',{opacity:1,x:0,duration:.05},.42)
+    .to('#co-imu',  {opacity:1,x:0,duration:.05},.46)
+    .to('#hl-decon',{opacity:0,duration:.04},.60)
+    .to('#deco-02', {opacity:0,duration:.04},.61)
+    .to('#co-stm32',{opacity:0,duration:.04},.60)
+    .to('#co-esp32',{opacity:0,duration:.04},.60)
+    .to('#co-imu',  {opacity:0,duration:.04},.60)
+
+  // Act 3: The Eye (65-88%)
+    .to(S,{camX:0,camY:-.5,camZ:8,camLookY:-1.5,duration:.12},.65)
+    .to(S,{sensorGlow:1.6,bloomStr:0.95,duration:.1},.68)
+    .to('#deco-03',  {opacity:.07,duration:.05},.66)
+    .to('#hl-eye',   {opacity:1, duration:.05},.68)
+    .to('#co-sensor',{opacity:1,x:0,duration:.05},.72)
+    .to('#co-gimbal',{opacity:1,x:0,duration:.05},.76)
+    .to('#hl-eye',   {opacity:0,duration:.04},.85)
+    .to('#deco-03',  {opacity:0,duration:.04},.86)
+    .to('#co-sensor',{opacity:0,duration:.04},.85)
+    .to('#co-gimbal',{opacity:0,duration:.04},.85)
+
+  // Act 4: Synthesis (88-100%)
+    .to(S,{coverY:0,armSpread:0,stm32Y:0,esp32Y:0,pi5Y:0,batY:0,gimY:0,
+           camX:-1.5,camY:4,camZ:14,camLookY:0,sensorGlow:0,bloomStr:.5,
+           fogR:5,fogG:12,fogB:20,auraOp:0,windOp:0,duration:.14},.88)
+    .to(S,{droneRotY:Math.PI*2,duration:.08},.92);
+
+  // Scene fog color mood shifts
+  exTL
+    .to(S,{fogR:6,fogG:10,fogB:24,auraOp:.6,duration:.12},.22)  // act2 - deeper blue
+    .to(S,{fogR:4,fogG:8,fogB:18,auraOp:1.0,duration:.10},.65)  // act3 - sensor glow peak
+    .to(S,{fogR:5,fogG:12,fogB:20,auraOp:0,duration:.12},.88);  // synthesis reset
+
+  // ── Architecture section — trigger per element so all 3 cards animate in ──
+  gsap.utils.toArray('.arch-layer').forEach((el) => {
+    gsap.to(el,{opacity:1,y:0,duration:.7,ease:E_OUT,
+      scrollTrigger:{trigger:el, start:'top 88%', toggleActions:'play none none reverse'}
+    });
+  });
+  gsap.utils.toArray('.arch-arrow').forEach((el) => {
+    gsap.to(el,{opacity:1,duration:.6,
+      scrollTrigger:{trigger:el, start:'top 90%', toggleActions:'play none none reverse'}
+    });
+  });
+
+  // ── Performance counters ──
+  gsap.utils.toArray('.perf-card').forEach((el,i) => {
+    gsap.to(el,{opacity:1,y:0,duration:.8,ease:E_OUT,delay:i*.12,
+      scrollTrigger:{trigger:'#s-perf',start:'top 70%',toggleActions:'play none none reverse'}
+    });
+  });
+  gsap.to('#perf-foot',{opacity:1,duration:.8,
+    scrollTrigger:{trigger:'#s-perf',start:'top 40%',toggleActions:'play none none reverse'}
+  });
+
+  // ── Specs rows ──
+  gsap.utils.toArray('.spec-row').forEach((el,i) => {
+    gsap.to(el,{opacity:1,x:0,duration:.6,ease:E_OUT,delay:(i%5)*.07,
+      scrollTrigger:{trigger:el,start:'top 88%',toggleActions:'play none none reverse'}
+    });
+  });
+
+  // ── CTA ──
+  ['.cta-eyebrow','.cta-h','.cta-btns','.cta-foot'].forEach((sel,i) => {
+    gsap.to(sel,{opacity:1,duration:.9,ease:E_OUT,delay:i*.14,
+      scrollTrigger:{trigger:'#s-cta',start:'top 70%',toggleActions:'play none none reverse'}
+    });
+  });
+  // hide topbar and progbar at CTA
+  ScrollTrigger.create({
+    trigger:'#s-cta', start:'top 80%',
+    onEnter:()=>{ gsap.to(['#prog-wrap','#topbar'],{opacity:0,duration:.6}); },
+    onLeaveBack:()=>{ gsap.to(['#prog-wrap','#topbar'],{opacity:1,duration:.4}); },
+  });
+
+  // ── Section headers ──
+  gsap.utils.toArray('.section-tag,.section-title,.section-sub').forEach(el => {
+    gsap.fromTo(el,{opacity:0,y:18},{opacity:1,y:0,duration:.8,ease:E_OUT,
+      scrollTrigger:{trigger:el,start:'top 85%',toggleActions:'play none none reverse'}
+    });
+  });
+
+  // ── Scroll hint: hide on first scroll, reliable across all browsers ──
+  window.addEventListener('scroll', function hideHint() {
+    gsap.to('#scroll-hint', {opacity:0, duration:.4});
+    window.removeEventListener('scroll', hideHint);
+  }, {once:true, passive:true});
+
+  /* ══ CALLOUT 3D→2D PROJECTION ═══════════════════════════════════ */
+  const coAnchors = [
+    { id:'co-stm32',  grp:stm32Grp, pos:new THREE.Vector3( 1.4, 0.9,  0   ) },
+    { id:'co-esp32',  grp:esp32Grp, pos:new THREE.Vector3( 1.1, 0.5, -0.5 ) },
+    { id:'co-imu',    grp:stm32Grp, pos:new THREE.Vector3(-1.4, 0.9,  0   ) },
+    { id:'co-sensor', grp:gimGrp,   pos:new THREE.Vector3( 0.3,-1.55, 0.5 ) },
+    { id:'co-gimbal', grp:gimGrp,   pos:new THREE.Vector3(-0.3,-1.2,  0   ) },
+  ];
+  const _wp = new THREE.Vector3();
+
+  function updateCallouts() {
+    for (const { id, grp, pos } of coAnchors) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      _wp.copy(pos);
+      grp.localToWorld(_wp);
+      const n = _wp.clone().project(camera);
+      if (n.z < 1) {
+        el.style.left = ((n.x+1)/2*innerWidth)+'px';
+        el.style.top  = ((-n.y+1)/2*innerHeight)+'px';
+      }
+    }
+  }
+
+  /* ══ LANGUAGE DEMO ANIMATION ════════════════════════════════════ */
+  const CMD = '飞到餐桌上方，找到苹果，从正上方帮我拍一张照片';
+  let langPlayed = false;
+
+  function buildPathD() {
+    // SVG path: drone starts bottom-center, moves to above the apple target
+    const map = document.querySelector('.drone-map');
+    if (!map) return '';
+    const W = map.offsetWidth, H = map.offsetHeight;
+    const sx = W*0.5, sy = H-50;
+    const ex = W*0.52+40, ey = 110+25;
+    const cx = W*0.6, cy = H*0.45;
+    return `M ${sx} ${sy} Q ${cx} ${cy} ${ex} ${ey}`;
+  }
+
+  function startLangDemo() {
+    if (langPlayed) return;
+    langPlayed = true;
+
+    const pathEl = document.getElementById('path-line');
+    const d = buildPathD();
+    pathEl.setAttribute('d', d);
+    const pl = pathEl.getTotalLength ? pathEl.getTotalLength() : 300;
+    pathEl.style.strokeDasharray = pl;
+    pathEl.style.strokeDashoffset = pl;
+
+    const tl = gsap.timeline();
+    const obj = { n:0 };
+    tl
+      // Type user command
+      .to(obj,{n:CMD.length,duration:2.4,ease:'none',
+        onUpdate(){ document.getElementById('user-cmd-text').textContent = CMD.slice(0,Math.round(obj.n)); }
+      },0)
+      .to('#cmd-cursor',{opacity:0,duration:.3},2.5)
+      // Processing
+      .fromTo('#term-processing',{opacity:0},{opacity:1,duration:.3},2.8)
+      // Scene analysis
+      .to('#term-processing',{opacity:0,duration:.2},4.4)
+      .fromTo('#term-scene',{opacity:0,y:6},{opacity:1,y:0,duration:.4},4.6)
+      .fromTo('#ti-s1',{opacity:0,x:-6},{opacity:1,x:0,duration:.3},4.8)
+      .fromTo('#ti-s2',{opacity:0,x:-6},{opacity:1,x:0,duration:.3},5.1)
+      .fromTo('#ti-s3',{opacity:0,x:-6},{opacity:1,x:0,duration:.3},5.4)
+      // Task planning
+      .fromTo('#term-plan',{opacity:0,y:6},{opacity:1,y:0,duration:.4},6.2)
+      .fromTo('#ti-p1',{opacity:0,x:-6},{opacity:1,x:0,duration:.3},6.4)
+      .fromTo('#ti-p2',{opacity:0,x:-6},{opacity:1,x:0,duration:.3},6.7)
+      .fromTo('#ti-p3',{opacity:0,x:-6},{opacity:1,x:0,duration:.3},7.0)
+      // Executing bar
+      .fromTo('#term-exec',{opacity:0},{opacity:1,duration:.3},7.8)
+      .to('#exec-fill',{width:'100%',duration:2.8,ease:'power2.inOut'},8.0)
+      .fromTo('#exec-check',{opacity:0,scale:.5},{opacity:1,scale:1,duration:.4,ease:'back.out(2)'},10.8)
+      // Map drone movement (parallel)
+      .to('#map-drone',{x:30,y:-55,duration:2.0,ease:'power2.inOut'},7.5)
+      .to('#map-drone',{x:42,y:-95,duration:1.8,ease:'power2.inOut'},9.5)
+      // Path draw
+      .to(pathEl,{strokeDashoffset:0,duration:3.6,ease:'power2.inOut'},7.5);
+  }
+
+  ScrollTrigger.create({
+    trigger:'#s-language', start:'top 45%', once:true,
+    onEnter: startLangDemo
+  });
+
+  /* ── CountUp for performance metrics ──────────────────────────── */
+  [
+    {sel:'#pc1 .perf-num', prefix:'< ', val:8,   suffix:'ms'},
+    {sel:'#pc2 .perf-num', prefix:'< ', val:200, suffix:'ms'},
+    {sel:'#pc3 .perf-num', prefix:'',   val:1,   suffix:'kHz'},
+  ].forEach(({sel,prefix,val,suffix}) => {
+    const el = document.querySelector(sel);
+    if (!el) return;
+    const obj = { v:0 };
+    gsap.to(obj, { v:val, duration:1.8, ease:'power2.out',
+      onUpdate(){ el.innerHTML = `<b>${prefix}${Math.ceil(obj.v)}</b>${suffix}`; },
+      scrollTrigger:{ trigger:'#s-perf', start:'top 65%', once:true }
+    });
+  });
+
+  /* ══ RENDER LOOP ════════════════════════════════════════════════ */
+  const clock = new THREE.Clock();
+
+  function applyState() {
+    const t = clock.getElapsedTime();
+
+    // Mouse parallax — smooth lag
+    mouse.cx += (mouse.tx - mouse.cx) * .04;
+    mouse.cy += (mouse.ty - mouse.cy) * .04;
+
+    // Drone position + breathing
+    const visible = S.droneY > -6;
+    drone.position.y = visible ? S.droneY + Math.sin(t*1.4)*.1 : S.droneY;
+    // Base rotation from GSAP state + mouse parallax offset
+    drone.rotation.y = S.droneRotY + (visible ? mouse.cx * .14 : 0);
+    drone.rotation.x = visible ? mouse.cy * .07 : 0;
+
+    // Camera
+    camera.position.set(S.camX, S.camY, S.camZ);
+    camera.lookAt(0, S.camLookY, 0);
+
+    // Explode parts — programmatic (hidden, kept for callout tracking)
+    coverGrp.position.y = S.coverY;
+    armAngles.forEach((ang,i) => {
+      armGrps[i].position.set(Math.cos(ang)*S.armSpread*1.8, 0, Math.sin(ang)*S.armSpread*1.8);
+    });
+    stm32Grp.position.y = S.stm32Y;
+    esp32Grp.position.y = S.esp32Y;
+    pi5Grp.position.y   = S.pi5Y;
+    batGrp.position.y   = S.batY;
+    gimGrp.position.y   = S.gimY;
+
+    // GLB sub-group explode (real model)
+    if (glbParts) {
+      glbParts.cover.position.y  = S.coverY;
+      glbParts.gimbal.position.y = S.gimY;
+      glbParts.arms.forEach((ag, i) => {
+        const d = glbParts.armDirs[i];
+        ag.position.set(S.armSpread * d.x * 1.8, 0, S.armSpread * d.y * 1.8);
+      });
+    }
+
+    // Propeller spin
+    const spinSpd = visible ? 1 : 0;
+    propGrps.forEach((pg,i)=>{ pg.rotation.y += spinSpd*(i%2?1.2:-1.2)*.038; });
+
+    // LED arm lights — very subtle, no pulse
+    ledLights.forEach(l => { l.intensity = (visible && progGroup.visible) ? .14 : 0; });
+
+    // Sensor glow + bloom + fog color + drone aura
+    glow.intensity  = S.sensorGlow;
+    bloom.strength  = S.bloomStr;
+    scene.fog.color.setRGB(S.fogR/255, S.fogG/255, S.fogB/255);
+    if (droneAura.material) droneAura.material.opacity = S.auraOp * .35;
+
+    // Particles drift — only when drone is on screen
+    if (visible) {
+      const pos = pGeo.attributes.position.array;
+      for(let i=0;i<PCOUNT;i++){
+        pos[i*3]   += pVel[i].x; pos[i*3+1] += pVel[i].y; pos[i*3+2] += pVel[i].z;
+        if(Math.abs(pos[i*3])>25)   pVel[i].x*=-1;
+        if(Math.abs(pos[i*3+1])>11) pVel[i].y*=-1;
+        if(Math.abs(pos[i*3+2])>11) pVel[i].z*=-1;
+      }
+      pGeo.attributes.position.needsUpdate = true;
+    }
+
+    // Aerodynamic streamlines — potential flow (doublet) wind-tunnel
+    if (S.windOp > 0.001 || wMat.opacity > 0.001) {
+      wMat.opacity = S.windOp * 0.5;
+      const CR = 0.22, CG = 0.71, CB = 1.0;
+      // K=1.0: gentle deflection keeps lines close to body; A3=2.197 (sphere r=1.3)
+      const K = 1.0, A3 = 2.197, BODY_R = 1.25;
+
+      for (let i = 0; i < WCOUNT; i++) {
+        const p = wPtcls[i];
+        const b = i * 6;
+
+        // Solid core — degenerate invisible line, skip physics
+        if (p.isBody) {
+          wPos[b]=wPos[b+1]=wPos[b+2]=wPos[b+3]=wPos[b+4]=wPos[b+5]=0;
+          wCol[b]=wCol[b+1]=wCol[b+2]=wCol[b+3]=wCol[b+4]=wCol[b+5]=0;
+          continue;
+        }
+
+        const x = p.curX, y = p.curY, z = p.z;
+        const r2 = x*x + y*y + z*z;
+        const r  = Math.sqrt(r2) + 0.001;
+        const r5 = r2 * r2 * r;
+
+        // Doublet: vx = K·A3·x·z/r5, vy = K·A3·y·z/r5
+        p.curX += K * A3 * x * z / r5;
+        p.curY += K * A3 * y * z / r5;
+
+        // Z-speed: stagnation→0.12×, equator→1.5×, far-field→1.0×
+        const speedMult = Math.max(0.12, 1.0 + A3 * (r2 - 3*z*z) / (2 * r5));
+        p.z -= p.spd * speedMult;
+
+        // Safety: push outward if inside body sphere
+        const r3d = Math.sqrt(p.curX*p.curX + p.curY*p.curY + p.z*p.z);
+        if (r3d < BODY_R) { const sc = BODY_R/(r3d+0.001); p.curX*=sc; p.curY*=sc; }
+
+        // Prop downwash: rotors push air down in wake
+        if (p.z < -0.8 && p.z > -3.5) {
+          const bd2 = Math.sqrt(p.curX*p.curX + p.curY*p.curY);
+          p.curY -= Math.max(0, 1.0 - bd2/3.2) * 0.004;
+        }
+
+        // Vortex shedding: turbulence in mid-wake
+        if (p.z < -2.0 && p.z > -3.5) {
+          p.curX += (Math.random()-0.5) * 0.009;
+          p.curY += (Math.random()-0.5) * 0.006;
+        }
+
+        // Smooth return before wrap — prevents visible snap at reset
+        if (p.z < -3.5) {
+          p.curX += (p.ix - p.curX) * 0.1;
+          p.curY += (p.iy - p.curY) * 0.1;
+        }
+
+        if (p.z < -4.5) { p.z = 4.5; p.curX = p.ix; p.curY = p.iy; }
+
+        // Streak length ∝ local speed
+        const streak = Math.min(1.5, speedMult * p.spd * 22);
+        wPos[b]   = p.curX; wPos[b+1] = p.curY; wPos[b+2] = p.z + streak;
+        wPos[b+3] = p.curX; wPos[b+4] = p.curY; wPos[b+5] = p.z;
+
+        // Head bright (faster = brighter), tail near-invisible
+        const bright = Math.min(1.0, 0.2 + speedMult * 0.7);
+        wCol[b]   = CR*0.06; wCol[b+1] = CG*0.06; wCol[b+2] = CB*0.06;
+        wCol[b+3] = CR*bright; wCol[b+4] = CG*bright; wCol[b+5] = CB*bright;
+      }
+      wGeo.attributes.position.needsUpdate = true;
+      wGeo.attributes.color.needsUpdate    = true;
+    }
+  }
+
+  (function loop() {
+    requestAnimationFrame(loop);
+    const veilOp = parseFloat(veil.style.opacity) || 0;
+    if (veilOp < 0.98) {
+      applyState();
+      updateCallouts();
+      composer.render();
+    }
+  })();
+
+  /* ══ SIGNAL THREE.JS READY (loading counter is in a plain script above) ══ */
+  window.__threeReady   = true;
+  window.__heroEntrance = heroEntrance;
+
+  /* ══ RESIZE ═════════════════════════════════════════════════════ */
+  window.addEventListener('resize', () => {
+    camera.aspect = innerWidth/innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth,innerHeight);
+    composer.setSize(innerWidth,innerHeight);
+  });
+
+</script>
+</body>
+</html>
